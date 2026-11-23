@@ -155,15 +155,17 @@ export class LoanRemindersService {
         const byCollector = new Map<number, { overdue: number; overdueAmt: number; today: number; todayAmt: number }>();
         for (const loan of loans) {
           const s = this.summaryOf(loan, today);
-          const dueToday = s.installments.some((i) => i.status !== 'PAGADA' && new Date(i.dueDate).getTime() === today.getTime());
+          const todayInst = s.installments.find((i) => i.status !== 'PAGADA' && new Date(i.dueDate).getTime() === today.getTime());
+          const dueToday = !!todayInst;
+          const todayAmount = todayInst ? todayInst.pendingTotal : 0;
           const g = loan.collectorId ? byCollector.get(loan.collectorId) || { overdue: 0, overdueAmt: 0, today: 0, todayAmt: 0 } : null;
           if (s.status === 'EN_MORA') {
             overdueCount++; overdueAmount += s.overdueAmount;
             if (g) { g.overdue++; g.overdueAmt += s.overdueAmount; }
           }
           if (dueToday) {
-            dueTodayCount++; dueTodayAmount += s.nextInstallmentAmount;
-            if (g) { g.today++; g.todayAmt += s.nextInstallmentAmount; }
+            dueTodayCount++; dueTodayAmount += todayAmount;
+            if (g) { g.today++; g.todayAmt += todayAmount; }
           }
           if (g && loan.collectorId) byCollector.set(loan.collectorId, g);
         }
@@ -213,7 +215,17 @@ export class LoanRemindersService {
     const s = this.summaryOf(loan, todayCo());
     if (s.pendingTotal <= 0) throw new BadRequestException('El préstamo no tiene saldo pendiente.');
     const company: any = await this.prisma.company.findUnique({ where: { id: user.companyId }, omit: { mailPassword: false } });
-    const r = await this.deliverEmail({ ...loan, customer: { ...loan.customer, email } }, company, s);
+    let r: { ok: boolean; via: string } | null = null;
+    try {
+      r = await this.deliverEmail({ ...loan, customer: { ...loan.customer, email } }, company, s);
+    } catch (e: any) {
+      throw new BadRequestException(
+        `No se pudo enviar el correo a ${email}: ${e?.message || 'error del proveedor de correo'}`,
+      );
+    }
+    if (r && r.ok === false) {
+      throw new BadRequestException(`El proveedor de correo rechazó el envío a ${email}.`);
+    }
     await this.prisma.loan.update({ where: { id: loan.id }, data: { reminderSentAt: new Date() } });
     return { success: true, data: { sent: true, via: r?.via || 'email', to: email } };
   }
