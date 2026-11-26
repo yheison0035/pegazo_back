@@ -2764,6 +2764,159 @@ export class SalesService {
     };
   }
 
+  // Detalle de UN día de UNA persona (para el modal del reporte "Ventas y
+  // servicios"): todas las ventas de ese usuario, en ese local, ese día, con la
+  // hora, el cliente, los servicios/productos y la comisión (misma lógica que el
+  // reporte, para que los números cuadren).
+  async servicePerformanceDay(dto: any, user: any) {
+    const { date, localId } = dto;
+    const userId =
+      dto.userId === null || dto.userId === undefined || dto.userId === ''
+        ? null
+        : Number(dto.userId);
+
+    if (!date || !localId) {
+      throw new BadRequestException('Fecha y local requeridos');
+    }
+    await assertLocalAccess(this.prisma, user, Number(localId));
+
+    const { start, end } = getDayRange(date);
+
+    const sales = await this.prisma.sale.findMany({
+      where: {
+        localId: Number(localId),
+        paymentStatus: { not: 'PLAN_SEPARE' },
+        // "SIN USUARIO" (userId null) o un barbero concreto.
+        userId: userId ?? null,
+        saleDate: { gte: start, lte: end },
+      },
+      include: {
+        user: {
+          select: {
+            id: true,
+            name: true,
+            commissionServiceRate: true,
+            commissionProductRate: true,
+          },
+        },
+        customer: {
+          select: { id: true, name: true, document: true, phone: true },
+        },
+        items: {
+          include: {
+            service: { select: { name: true } },
+            variant: {
+              include: {
+                inventory: {
+                  select: {
+                    name: true,
+                    category: { select: { earnsCommission: true } },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+      orderBy: { saleDate: 'asc' },
+    });
+
+    const totals = {
+      count: 0,
+      total: 0,
+      servicesTotal: 0,
+      productsTotal: 0,
+      servicesCommission: 0,
+      productsCommission: 0,
+    };
+
+    const out = sales.map((sale) => {
+      const svcRate =
+        sale.user?.commissionServiceRate != null
+          ? Number(sale.user.commissionServiceRate)
+          : null;
+      const prodRate =
+        sale.user?.commissionProductRate != null
+          ? Number(sale.user.commissionProductRate)
+          : null;
+
+      const services: any[] = [];
+      const products: any[] = [];
+      let saleTotal = 0;
+
+      for (const item of sale.items) {
+        if (item.serviceId && item.service) {
+          const commission =
+            sale.noCommission || svcRate == null
+              ? 0
+              : item.subtotal * (svcRate / 100);
+          services.push({
+            name: item.service.name,
+            price: item.price,
+            quantity: item.quantity,
+            subtotal: item.subtotal,
+            commission,
+          });
+          totals.servicesTotal += item.subtotal;
+          totals.servicesCommission += commission;
+        } else if (item.inventoryVariantId && item.variant) {
+          const earns =
+            item.variant.inventory.category?.earnsCommission === true;
+          const commission =
+            sale.noCommission || prodRate == null || !earns
+              ? 0
+              : item.subtotal * (prodRate / 100);
+          products.push({
+            name: item.variant.inventory.name,
+            price: item.price,
+            quantity: item.quantity,
+            subtotal: item.subtotal,
+            commission,
+            earnsCommission: earns,
+          });
+          totals.productsTotal += item.subtotal;
+          totals.productsCommission += commission;
+        }
+        saleTotal += item.subtotal;
+      }
+
+      totals.count += 1;
+      totals.total += saleTotal;
+
+      return {
+        id: sale.id,
+        code: sale.code,
+        time: sale.saleDate,
+        paymentMethod: sale.paymentMethod,
+        paymentStatus: sale.paymentStatus,
+        noCommission: sale.noCommission,
+        total: saleTotal,
+        customer: sale.customer
+          ? {
+              id: sale.customer.id,
+              name: sale.customer.name,
+              document: sale.customer.document,
+              phone: sale.customer.phone,
+            }
+          : null,
+        services,
+        products,
+      };
+    });
+
+    return {
+      success: true,
+      data: {
+        date,
+        localId: Number(localId),
+        userId,
+        userName: sales[0]?.user?.name || (userId == null ? 'SIN USUARIO' : null),
+        totals,
+        sales: out,
+      },
+    };
+  }
+
   // ============================ CARTERA / FIADO ============================
 
   // Registra un abono (pago parcial) contra una venta a crédito. Si con el abono

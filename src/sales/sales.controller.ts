@@ -227,4 +227,10 @@ export class SalesController {
   servicePerformanceReport(@Body() dto: any, @Req() req) {
     return this.salesService.servicePerformanceReport(dto, req.user);
   }
+
+  @Roles('SUPER_ADMIN', 'ADMIN', 'RECEPCIONISTA', 'ASESOR')
+  @Post('reports/service-performance/day')
+  servicePerformanceDay(@Body() dto: any, @Req() req) {
+    return this.salesService.servicePerformanceDay(dto, req.user);
+  }
 }
