@@ -2595,6 +2595,9 @@ export class SalesService {
             sale.user?.commissionProductRate != null,
           services: {},
           products: {},
+          // Desglose por día (clave: YYYY-MM-DD en zona Colombia). Permite ver,
+          // bajo el resumen general, cuánto hizo cada persona cada día.
+          daily: {},
           totals: {
             servicesTotal: 0,
             productsTotal: 0,
@@ -2610,6 +2613,18 @@ export class SalesService {
 
       const svcRate = usersMap[userName].serviceRate; // % (ej. 45)
       const prodRate = usersMap[userName].productRate;
+
+      // Día de la venta (zona Colombia) y su acumulado por día para este usuario.
+      const dayKey = formatLocalDate(sale.saleDate);
+      const dayBucket = (usersMap[userName].daily[dayKey] ||= {
+        servicesTotal: 0,
+        servicesCommission: 0,
+        servicesCount: 0,
+        productsTotal: 0,
+        productsCommission: 0,
+        productsCount: 0,
+        total: 0,
+      });
 
       for (const item of sale.items) {
         // ======================
@@ -2641,6 +2656,11 @@ export class SalesService {
           usersMap[userName].totals.servicesTotal += item.subtotal;
           usersMap[userName].totals.servicesCommission += commission;
           usersMap[userName].totals.commission += commission;
+
+          dayBucket.servicesTotal += item.subtotal;
+          dayBucket.servicesCommission += commission;
+          dayBucket.servicesCount += item.quantity;
+          dayBucket.total += item.subtotal;
         }
 
         // ======================
@@ -2674,6 +2694,11 @@ export class SalesService {
           usersMap[userName].totals.productsTotal += item.subtotal;
           usersMap[userName].totals.productsCommission += pCommission;
           usersMap[userName].totals.commission += pCommission;
+
+          dayBucket.productsTotal += item.subtotal;
+          dayBucket.productsCommission += pCommission;
+          dayBucket.productsCount += item.quantity;
+          dayBucket.total += item.subtotal;
         }
 
         usersMap[userName].totals.total += item.subtotal;
