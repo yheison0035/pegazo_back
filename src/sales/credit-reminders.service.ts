@@ -269,4 +269,96 @@ export class CreditRemindersService {
       );
     }
   }
+
+  // ───────── Correo automático al CREAR una venta a crédito ─────────
+  // Se dispara (fire-and-forget) desde SalesService.create() cuando la venta es
+  // fiado. Le manda al cliente el detalle completo del crédito: lo que lleva, el
+  // total, el recargo, la cuota inicial, el cronograma de cuotas y el saldo.
+  // Nunca lanza: un correo que falle no puede afectar la venta. Respeta el mismo
+  // interruptor que los recordatorios (company.creditRemindersEnabled). Para
+  // FINANCIERA no aplica: ese negocio maneja sus préstamos en su propio módulo y
+  // no crea ventas a crédito por este flujo.
+  async sendCreatedNow(saleId: number, _user?: any): Promise<void> {
+    try {
+      if (!saleId) return;
+      const sale: any = await this.prisma.sale.findUnique({
+        where: { id: saleId },
+        include: {
+          customer: { select: { id: true, name: true, email: true } },
+          payments: { select: { amount: true } },
+          installments: {
+            orderBy: { number: 'asc' as const },
+            select: { number: true, dueDate: true, amount: true },
+          },
+          items: {
+            include: {
+              variant: { include: { inventory: { select: { name: true } } } },
+              service: { select: { name: true } },
+            },
+          },
+          local: { select: { companyId: true } },
+        },
+      });
+      // Solo ventas a crédito/fiado con cliente que tenga correo.
+      if (!sale || sale.paymentStatus !== 'FIADO') return;
+      const email = sale.customer?.email?.trim();
+      if (!email) return;
+
+      const company: any = await this.prisma.company.findUnique({
+        where: { id: sale.local.companyId },
+        omit: { mailPassword: false },
+      });
+      // Mismo interruptor que los recordatorios: si están apagados, no se envía.
+      if (!company || !company.creditRemindersEnabled) return;
+
+      const interest = Number(sale.creditInterestAmount) || 0;
+      const total = Number(sale.totalAmount) || 0;
+      const obligation = total + interest;
+      const down = Number(sale.creditDownPayment) || 0;
+      const paid = (sale.payments || []).reduce(
+        (a: number, p: any) => a + Number(p.amount || 0),
+        0,
+      );
+      const saldo = Math.max(0, Math.round(obligation - paid));
+
+      const items = (sale.items || []).map((it: any) => ({
+        name:
+          it.service?.name ||
+          it.variant?.inventory?.name ||
+          'Artículo',
+        qty: Number(it.quantity) || 1,
+        total: Number(it.subtotal || 0) + Number(it.taxAmount || 0),
+      }));
+
+      await this.mail.sendCreditCreated({
+        to: email,
+        companyName: company.mailFromName || company.name || 'Tu negocio',
+        smtp: this.buildSmtp(company),
+        brandColor: company.primaryColor,
+        logo: company.logo || null,
+        customerName: sale.customer?.name || null,
+        saleCode: sale.code,
+        saleDate: sale.saleDate || new Date(),
+        items,
+        total,
+        interestAmount: interest,
+        interestPercent: Number(sale.creditInterestPercent) || null,
+        downPayment: down,
+        obligation,
+        saldo,
+        installments: (sale.installments || []).map((i: any) => ({
+          number: i.number,
+          dueDate: i.dueDate,
+          amount: Number(i.amount),
+        })),
+        dueDate: sale.dueDate || null,
+        supportEmail: company.email || company.mailFromEmail || null,
+        supportPhone: company.phone || null,
+      });
+    } catch (e) {
+      this.logger.warn(
+        `Correo de creación de crédito falló (venta ${saleId}): ${e}`,
+      );
+    }
+  }
 }

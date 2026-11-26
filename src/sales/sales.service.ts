@@ -41,6 +41,7 @@ import {
 } from '@/common/loyalty.util';
 import { RecipesService } from '@/recipes/recipes.service';
 import { MailService } from '@/mail/mail.service';
+import { CreditRemindersService } from './credit-reminders.service';
 
 @Injectable()
 export class SalesService {
@@ -53,6 +54,7 @@ export class SalesService {
     private planLimits: PlanLimitsService,
     private recipes: RecipesService,
     private mail: MailService,
+    private creditReminders: CreditRemindersService,
   ) {}
 
   // Recalcula los sellos de fidelización de UN cliente desde todas sus ventas
@@ -1538,6 +1540,18 @@ export class SalesService {
       void this.sendAppointmentThankYou(dto.appointmentId, user.companyId).catch(
         () => null,
       );
+    }
+
+    // Tras crear una venta a CRÉDITO (fiado): correo al cliente con el detalle
+    // completo del crédito (compra, total, recargo, cuota inicial, cronograma y
+    // saldo). Best-effort y respeta el interruptor de recordatorios; nunca
+    // afecta la venta. FINANCIERA no entra por aquí (usa su módulo de préstamos).
+    const isCredit =
+      dto?.paymentStatus === 'FIADO' || dto?.paymentMethod === 'CREDITO';
+    if (isCredit && (result as any)?.data?.id) {
+      void this.creditReminders
+        .sendCreatedNow((result as any).data.id, user)
+        .catch(() => null);
     }
 
     return result;

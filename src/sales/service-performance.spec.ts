@@ -37,7 +37,7 @@ describe('SalesService · servicePerformanceReport (desglose por día)', () => {
       sale: { findMany: jest.fn().mockResolvedValue(sales) },
       employeeCharge: { findMany: jest.fn().mockResolvedValue([]) },
     };
-    const svc = new SalesService(prisma, {} as any, {} as any, {} as any, {} as any, {} as any);
+    const svc = new SalesService(prisma, {} as any, {} as any, {} as any, {} as any, {} as any, {} as any);
     return { svc, prisma };
   };
 
@@ -114,7 +114,7 @@ describe('SalesService · servicePerformanceDay (detalle de un día)', () => {
       local: { findFirst: jest.fn().mockResolvedValue({ id: 99 }) },
       sale: { findMany: jest.fn().mockResolvedValue(sales) },
     };
-    const svc = new SalesService(prisma, {} as any, {} as any, {} as any, {} as any, {} as any);
+    const svc = new SalesService(prisma, {} as any, {} as any, {} as any, {} as any, {} as any, {} as any);
     return { svc, prisma };
   };
 

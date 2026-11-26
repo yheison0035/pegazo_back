@@ -517,6 +517,160 @@ export class MailService {
     });
   }
 
+  // ───────── Correo al CREAR una venta a crédito (fiado) ─────────
+  // Le detalla al cliente todo su crédito: lo que lleva, el total, el recargo,
+  // la cuota inicial, el cronograma completo de cuotas (fechas e importes) y el
+  // saldo. Sirve de comprobante del acuerdo. Para FINANCIERA no aplica (ese
+  // negocio maneja sus préstamos en su propio módulo).
+  async sendCreditCreated(opts: {
+    to: string;
+    companyName: string;
+    smtp?: SmtpConfig;
+    brandColor?: string | null;
+    logo?: string | null;
+    customerName?: string | null;
+    saleCode: string;
+    saleDate: Date;
+    // Qué lleva el cliente (productos/servicios).
+    items: { name: string; qty: number; total: number }[];
+    total: number; // total de los bienes/servicios (antes del recargo)
+    interestAmount: number; // recargo por financiación (en pesos)
+    interestPercent?: number | null; // % del recargo (informativo)
+    downPayment: number; // cuota inicial entregada
+    obligation: number; // total + recargo (lo que pagará en total)
+    saldo: number; // saldo pendiente tras la cuota inicial
+    // Cronograma de cuotas (vacío en fiado simple sin cuotas).
+    installments: { number: number; dueDate: Date; amount: number }[];
+    dueDate?: Date | null; // vencimiento del fiado simple (sin cronograma)
+    supportEmail?: string | null;
+    supportPhone?: string | null;
+  }): Promise<{ ok: boolean; via: string }> {
+    const accent = opts.brandColor || '#f97316';
+    const money = (n: number) =>
+      '$' + Math.round(Number(n) || 0).toLocaleString('es-CO');
+    const fmtDate = (d: Date | string) =>
+      new Date(d).toLocaleDateString('es-CO', {
+        day: '2-digit',
+        month: 'long',
+        year: 'numeric',
+      });
+    const hi = opts.customerName
+      ? `Hola, ${this.escapeHtml(opts.customerName)}:`
+      : 'Hola:';
+
+    // Detalle de lo que lleva el cliente.
+    const itemsRows = (opts.items || [])
+      .map(
+        (it) =>
+          `<tr><td style="padding:7px 0;color:#374151;">${this.escapeHtml(
+            it.name || 'Artículo',
+          )}${
+            it.qty && it.qty > 1
+              ? ` <span style="color:#9ca3af;">×${it.qty}</span>`
+              : ''
+          }</td><td style="padding:7px 0;text-align:right;color:#111827;white-space:nowrap;">${money(
+            it.total,
+          )}</td></tr>`,
+      )
+      .join('');
+    const itemsTable = itemsRows
+      ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;font-size:14px;margin:0 0 4px;">${itemsRows}</table>`
+      : '';
+
+    // Resumen económico (total, recargo, inicial, obligación, saldo).
+    const summaryRow = (
+      label: string,
+      value: string,
+      opts2?: { strong?: boolean; color?: string },
+    ) =>
+      `<tr><td style="padding:8px 0;color:#6b7280;">${label}</td><td style="padding:8px 0;text-align:right;font-weight:${
+        opts2?.strong ? 700 : 600
+      };color:${opts2?.color || '#111827'};">${value}</td></tr>`;
+    const summaryRows = [
+      summaryRow('Total de la compra', money(opts.total)),
+      opts.interestAmount > 0
+        ? summaryRow(
+            `Recargo por financiación${
+              opts.interestPercent ? ` (${opts.interestPercent}%)` : ''
+            }`,
+            money(opts.interestAmount),
+          )
+        : '',
+      opts.downPayment > 0
+        ? summaryRow('Cuota inicial', `− ${money(opts.downPayment)}`)
+        : '',
+      summaryRow('Total a crédito', money(opts.obligation), { strong: true }),
+      summaryRow('Saldo pendiente', money(opts.saldo), {
+        strong: true,
+        color: accent,
+      }),
+    ].join('');
+    const summaryTable = `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;font-size:14px;border-top:1px solid #eef0f3;border-bottom:1px solid #eef0f3;">${summaryRows}</table>`;
+
+    // Cronograma de cuotas o, en fiado simple, el único vencimiento del saldo.
+    let planBlock = '';
+    if (opts.installments && opts.installments.length) {
+      const planRows = opts.installments
+        .map(
+          (c) =>
+            `<tr><td style="padding:7px 0;color:#374151;">Cuota ${c.number} <span style="color:#9ca3af;">·</span> ${fmtDate(
+              c.dueDate,
+            )}</td><td style="padding:7px 0;text-align:right;font-weight:600;color:#111827;white-space:nowrap;">${money(
+              c.amount,
+            )}</td></tr>`,
+        )
+        .join('');
+      planBlock = `
+      <p style="margin:22px 0 8px;font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:.4px;color:#6b7280;">Plan de pagos (${opts.installments.length} cuota${
+        opts.installments.length === 1 ? '' : 's'
+      })</p>
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;font-size:14px;border-top:1px solid #eef0f3;border-bottom:1px solid #eef0f3;">${planRows}</table>`;
+    } else if (opts.dueDate) {
+      planBlock = `
+      <p style="margin:22px 0 8px;font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:.4px;color:#6b7280;">Fecha de pago</p>
+      <p style="margin:0;font-size:15px;color:#111827;">El saldo de <b>${money(
+        opts.saldo,
+      )}</b> vence el <b>${fmtDate(opts.dueDate)}</b>.</p>`;
+    }
+
+    const itemsLabel = itemsTable
+      ? `<p style="margin:0 0 8px;font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:.4px;color:#6b7280;">Tu compra</p>`
+      : '';
+    const body = `
+      <p style="margin:0 0 12px;font-size:15px;color:#111827;">${hi}</p>
+      <p style="margin:0 0 20px;font-size:15px;line-height:1.6;color:#374151;">Registramos tu compra a crédito <b>${this.escapeHtml(
+        opts.saleCode,
+      )}</b> del ${fmtDate(
+        opts.saleDate,
+      )}. Aquí tienes el detalle para que lo tengas a la mano.</p>
+      ${itemsLabel}${itemsTable}
+      ${summaryTable}
+      ${planBlock}
+      <p style="margin:22px 0 0;font-size:14px;line-height:1.6;color:#374151;">Te avisaremos cuando se acerque cada vencimiento. Si tienes cualquier duda sobre tu crédito, escríbenos. ¡Gracias por tu compra!</p>`;
+
+    const html = this.emailShell({
+      accent,
+      companyName: opts.companyName,
+      logo: opts.logo,
+      preheader: `Detalle de tu crédito ${opts.saleCode} · saldo ${money(
+        opts.saldo,
+      )}`,
+      title: 'Tu compra a crédito',
+      subtitle: null,
+      badge: `Saldo ${money(opts.saldo)}`,
+      body,
+      supportEmail: opts.supportEmail,
+      supportPhone: opts.supportPhone,
+    });
+    return this.sendInvoiceEmail({
+      to: opts.to,
+      subject: `Tu compra a crédito · ${opts.saleCode}`,
+      html,
+      companyName: opts.companyName,
+      smtp: opts.smtp,
+    });
+  }
+
   // Escapa texto para insertarlo con seguridad en el HTML del correo.
   private escapeHtml(s?: string | null): string {
     return String(s ?? '').replace(
