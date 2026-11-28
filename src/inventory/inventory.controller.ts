@@ -131,6 +131,18 @@ export class InventoryController {
     return this.inventoryService.restock(id, amount, req.user);
   }
 
+  // Edición rápida del nombre (doble clic en la tabla de inventario): actualiza
+  // SOLO el nombre, sin tocar el resto del producto.
+  @Roles('SUPER_ADMIN', 'ADMIN', 'RECEPCIONISTA')
+  @Patch(':id/name')
+  rename(
+    @Param('id', ParseIntPipe) id: number,
+    @Body('name') name: string,
+    @Req() req,
+  ) {
+    return this.inventoryService.renameProduct(id, name, req.user);
+  }
+
   // Disponibilidad del menú (restaurante): cocina/admin/dueño encienden o apagan
   // un plato de la carta. Avisa a los meseros cuando queda NO disponible.
   @Roles('SUPER_ADMIN', 'ADMIN', 'COCINERO')

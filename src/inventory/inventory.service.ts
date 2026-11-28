@@ -195,6 +195,51 @@ export class InventoryService {
     };
   }
 
+  // Edición rápida SOLO del nombre desde la tabla de inventario (doble clic en
+  // el nombre). No toca variantes, precios ni ninguna otra propiedad: sirve de
+  // atajo para corregir el nombre sin abrir la edición completa. Aplica a
+  // cualquier tipo de negocio con inventario (el scoping es por empresa).
+  async renameProduct(id: number, name: string, user: any) {
+    if (
+      !hasRole(user.role, [Role.SUPER_ADMIN, Role.ADMIN, Role.RECEPCIONISTA])
+    ) {
+      throw new ForbiddenException('No autorizado');
+    }
+    const clean = String(name ?? '').trim();
+    if (!clean) {
+      throw new BadRequestException('El nombre no puede estar vacío.');
+    }
+    if (clean.length > 200) {
+      throw new BadRequestException('El nombre es demasiado largo.');
+    }
+
+    const product = await this.prisma.inventory.findFirst({
+      where: { id, companyId: user.companyId },
+      select: { id: true, name: true },
+    });
+    if (!product) throw new NotFoundException('Producto no encontrado');
+
+    if (clean === product.name) {
+      return { success: true, data: { id, name: product.name } };
+    }
+
+    const updated = await this.prisma.inventory.update({
+      where: { id },
+      data: { name: clean },
+      select: { id: true, name: true },
+    });
+
+    await this.audit.log({
+      entity: 'inventory',
+      entityId: id,
+      action: 'UPDATE',
+      user,
+      changes: { name: { before: product.name, after: clean } },
+    });
+
+    return { success: true, data: updated };
+  }
+
   // Búsqueda avanzada de productos y servicios
   async search(term: string, user: any, localIdRaw?: string) {
     const localIds = await getAccessibleLocalIds(this.prisma, user);
