@@ -47,6 +47,43 @@ export class EcommerceService {
     return { price, oldPrice, discount };
   }
 
+  // Cantidad online definida (bucket virtual) o null si el producto usa el stock
+  // real. Se acota a enteros >= 0.
+  private onlineStockValue(product: any): number | null {
+    return product?.onlineStock != null
+      ? Math.max(0, Math.floor(Number(product.onlineStock) || 0))
+      : null;
+  }
+
+  // Stock que VE la tienda online para un producto: si tiene cantidad online
+  // definida se usa ESA (bucket virtual); si no, el stock real (suma de
+  // variantes), como hasta ahora.
+  private displayStock(product: any): number {
+    const v = this.onlineStockValue(product);
+    if (v != null) return v;
+    return (product.variants || []).reduce(
+      (s: number, x: any) => s + (Number(x.stock) || 0),
+      0,
+    );
+  }
+
+  // Colores/variantes disponibles para la tienda. Con cantidad online definida se
+  // muestran TODAS las variantes (cada una con el stock virtual) para que nunca
+  // aparezcan agotadas por el stock real; si no, el comportamiento actual
+  // (oculta las variantes sin stock salvo elaborados sin control de inventario).
+  private displayColors(product: any): any[] {
+    const v = this.onlineStockValue(product);
+    const virtual = v != null;
+    return (product.variants || [])
+      .filter((x: any) => virtual || product.trackStock === false || x.stock > 0)
+      .map((x: any) => ({
+        variantId: x.id,
+        name: x.color,
+        size: x.size,
+        stock: virtual ? v : x.stock,
+      }));
+  }
+
   /**
    * Convierte un nombre en el slug que usan las URLs de la tienda.
    * Debe dar el mismo resultado que el slug del sitemap y el del front.
@@ -94,7 +131,7 @@ export class EcommerceService {
       name: category.name,
       description: category.description,
       products: category.inventories.map((product) => {
-        const stock = product.variants.reduce((sum, v) => sum + v.stock, 0);
+        const stock = this.displayStock(product);
 
         const { price, oldPrice, discount } = this.priceInfo(product);
 
@@ -172,15 +209,8 @@ export class EcommerceService {
       .filter((f) => f.inventory && f.inventory.status === 'ACTIVO')
       .map((f) => {
         const product = f.inventory;
-        const stock = product.variants.reduce((s, v) => s + v.stock, 0);
-        const colors = product.variants
-          .filter((v) => product.trackStock === false || v.stock > 0)
-          .map((v) => ({
-            variantId: v.id,
-            name: v.color,
-            size: v.size,
-            stock: v.stock,
-          }));
+        const stock = this.displayStock(product);
+        const colors = this.displayColors(product);
         const { price, oldPrice, discount } = this.priceInfo(product);
 
         return {
@@ -379,14 +409,7 @@ export class EcommerceService {
     });
 
     const data = fullProducts.map((product) => {
-      const colors = product.variants
-        .filter((v) => product.trackStock === false || v.stock > 0)
-        .map((v) => ({
-          variantId: v.id,
-          name: v.color,
-          size: v.size,
-          stock: v.stock,
-        }));
+      const colors = this.displayColors(product);
 
       const { price, oldPrice, discount } = this.priceInfo(product);
 
@@ -441,11 +464,9 @@ export class EcommerceService {
     return {
       success: true,
       data: products.map((product) => {
-        const stock = product.variants.reduce((s, v) => s + v.stock, 0);
+        const stock = this.displayStock(product);
 
-        const colors = product.variants
-          .filter((v) => product.trackStock === false || v.stock > 0)
-          .map((v) => ({ variantId: v.id, name: v.color, size: v.size, stock: v.stock }));
+        const colors = this.displayColors(product);
 
         const { price, oldPrice, discount } = this.priceInfo(product);
 
@@ -497,10 +518,8 @@ export class EcommerceService {
       data: products.map((product) => {
         const { price, oldPrice, discount } = this.priceInfo(product);
 
-        const stock = product.variants.reduce((s, v) => s + v.stock, 0);
-        const colors = product.variants
-          .filter((v) => product.trackStock === false || v.stock > 0)
-          .map((v) => ({ variantId: v.id, name: v.color, size: v.size, stock: v.stock }));
+        const stock = this.displayStock(product);
+        const colors = this.displayColors(product);
 
         return {
           id: product.id,
@@ -579,15 +598,8 @@ export class EcommerceService {
       data: withSold.slice(0, limit).map(({ product, sold }) => {
         const { price, oldPrice, discount } = this.priceInfo(product);
 
-        const stock = product.variants.reduce((s, v) => s + v.stock, 0);
-        const colors = product.variants
-          .filter((v) => product.trackStock === false || v.stock > 0)
-          .map((v) => ({
-            variantId: v.id,
-            name: v.color,
-            size: v.size,
-            stock: v.stock,
-          }));
+        const stock = this.displayStock(product);
+        const colors = this.displayColors(product);
 
         return {
           id: product.id,
@@ -814,11 +826,9 @@ export class EcommerceService {
       minPriceFound = Math.min(minPriceFound, price);
       maxPriceFound = Math.max(maxPriceFound, price);
 
-      const colors = product.variants
-        .filter((v) => product.trackStock === false || v.stock > 0)
-        .map((v) => ({ variantId: v.id, name: v.color, size: v.size, stock: v.stock }));
+      const colors = this.displayColors(product);
 
-      const stock = colors.reduce((s, c) => s + c.stock, 0);
+      const stock = this.displayStock(product);
 
       return {
         id: product.id,
@@ -889,11 +899,15 @@ export class EcommerceService {
       return { success: false, data: null };
     }
 
+    // Con cantidad online definida (bucket virtual) cada color muestra el stock
+    // virtual, así el producto nunca aparece agotado por el stock real. Sin ella,
+    // se muestran todas las variantes con su stock real (comportamiento actual).
+    const detailOnline = this.onlineStockValue(product);
     const colors = product.variants.map((v) => ({
       variantId: v.id,
       name: v.color,
-          size: v.size,
-      stock: v.stock,
+      size: v.size,
+      stock: detailOnline != null ? detailOnline : v.stock,
     }));
 
     const { price, oldPrice, discount } = this.priceInfo(product);
@@ -976,11 +990,9 @@ export class EcommerceService {
 
     // 4. Formatear respuesta
     const data = products.map((product) => {
-      const stock = product.variants.reduce((sum, v) => sum + v.stock, 0);
+      const stock = this.displayStock(product);
 
-      const colors = product.variants
-        .filter((v) => product.trackStock === false || v.stock > 0)
-        .map((v) => ({ variantId: v.id, name: v.color, size: v.size, stock: v.stock }));
+      const colors = this.displayColors(product);
 
       const { price, oldPrice, discount } = this.priceInfo(product);
 
@@ -1253,11 +1265,26 @@ export class EcommerceService {
         // Los "elaborados" (platos de un menú) no controlan stock: se pueden
         // pedir siempre y no se validan ni descuentan existencias.
         const tracksStock = variant.inventory.trackStock !== false;
+        // Bucket virtual de la tienda: si el producto tiene cantidad online
+        // definida, la tienda valida/descuenta ESA cantidad (a nivel producto) y
+        // NUNCA el stock real. Si es null, comportamiento actual (stock real).
+        const onlineStock: number | null =
+          variant.inventory.onlineStock != null
+            ? variant.inventory.onlineStock
+            : null;
 
-        if (tracksStock && variant.stock < item.quantity) {
-          throw new BadRequestException(
-            `Stock insuficiente para ${variant.inventory.name} (${variant.color}). Quedan ${variant.stock}.`,
-          );
+        if (tracksStock) {
+          if (onlineStock != null) {
+            if (onlineStock < item.quantity) {
+              throw new BadRequestException(
+                `Stock insuficiente para ${variant.inventory.name}. Quedan ${onlineStock}.`,
+              );
+            }
+          } else if (variant.stock < item.quantity) {
+            throw new BadRequestException(
+              `Stock insuficiente para ${variant.inventory.name} (${variant.color}). Quedan ${variant.stock}.`,
+            );
+          }
         }
 
         // La tienda online cobra el PRECIO ONLINE (onlinePrice); si no está
@@ -1269,20 +1296,36 @@ export class EcommerceService {
         const subtotal = price * item.quantity;
         total += subtotal;
 
-        // Descontar stock de forma ATÓMICA (solo si controla inventario y NO es
-        // pago en línea): el UPDATE solo aplica si aún hay existencias. Así, si el
-        // POS u otro comprador tomó la última unidad entre la validación y aquí,
-        // este pedido falla en vez de dejar el stock negativo (sin sobreventa).
-        // En pago en línea el descuento ocurre al confirmar el pago (webhook).
+        // Descontar de forma ATÓMICA (solo si controla inventario y NO es pago en
+        // línea): el UPDATE solo aplica si aún hay existencias, así nunca queda
+        // negativo (sin sobreventa). Con cantidad online definida se descuenta la
+        // cantidad online del PRODUCTO (bucket virtual), nunca el stock real; sin
+        // ella, el stock real de la variante (comportamiento actual). En pago en
+        // línea el descuento ocurre al confirmar el pago (webhook).
         if (tracksStock && !isOnline) {
-          const decremented = await tx.inventoryVariant.updateMany({
-            where: { id: variant.id, stock: { gte: item.quantity } },
-            data: { stock: { decrement: item.quantity } },
-          });
-          if (decremented.count === 0) {
-            throw new BadRequestException(
-              `Stock insuficiente para ${variant.inventory.name} (${variant.color}). Se agotó mientras comprabas.`,
-            );
+          if (onlineStock != null) {
+            const dec = await tx.inventory.updateMany({
+              where: {
+                id: variant.inventoryId,
+                onlineStock: { gte: item.quantity },
+              },
+              data: { onlineStock: { decrement: item.quantity } },
+            });
+            if (dec.count === 0) {
+              throw new BadRequestException(
+                `Stock insuficiente para ${variant.inventory.name}. Se agotó mientras comprabas.`,
+              );
+            }
+          } else {
+            const decremented = await tx.inventoryVariant.updateMany({
+              where: { id: variant.id, stock: { gte: item.quantity } },
+              data: { stock: { decrement: item.quantity } },
+            });
+            if (decremented.count === 0) {
+              throw new BadRequestException(
+                `Stock insuficiente para ${variant.inventory.name} (${variant.color}). Se agotó mientras comprabas.`,
+              );
+            }
           }
         }
 

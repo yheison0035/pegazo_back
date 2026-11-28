@@ -190,7 +190,17 @@ export class WompiController {
           inventoryVariantId: true,
           quantity: true,
           variant: {
-            select: { inventory: { select: { trackStock: true, name: true } } },
+            select: {
+              inventory: {
+                select: {
+                  id: true,
+                  trackStock: true,
+                  name: true,
+                  // Bucket virtual de la tienda online (ver Inventory.onlineStock).
+                  onlineStock: true,
+                },
+              },
+            },
           },
         },
       });
@@ -198,13 +208,27 @@ export class WompiController {
       const sinStock: string[] = [];
       for (const it of items) {
         if (!it.inventoryVariantId) continue;
-        if (it.variant?.inventory?.trackStock === false) continue;
+        const inv = it.variant?.inventory;
+        if (inv?.trackStock === false) continue;
+        // Con cantidad online definida se descuenta la cantidad online del
+        // PRODUCTO (bucket virtual), nunca el stock real; sin ella, el stock real
+        // de la variante (comportamiento actual).
+        if (inv?.onlineStock != null) {
+          const dec = await db.inventory.updateMany({
+            where: { id: inv.id, onlineStock: { gte: it.quantity } },
+            data: { onlineStock: { decrement: it.quantity } },
+          });
+          if (dec.count === 0) {
+            sinStock.push(inv?.name || 'producto');
+          }
+          continue;
+        }
         const dec = await db.inventoryVariant.updateMany({
           where: { id: it.inventoryVariantId, stock: { gte: it.quantity } },
           data: { stock: { decrement: it.quantity } },
         });
         if (dec.count === 0) {
-          sinStock.push(it.variant?.inventory?.name || 'producto');
+          sinStock.push(inv?.name || 'producto');
         }
       }
 

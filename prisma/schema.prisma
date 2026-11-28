@@ -874,6 +874,13 @@ model Inventory {
   barcode            String? @unique
   publishInEcommerce Boolean @default(false)
 
+  // Cantidad VIRTUAL para la TIENDA ONLINE (bucket propio). Si es null, la tienda
+  // usa el stock real (suma de variantes) como hasta ahora. Si tiene valor, la
+  // tienda MUESTRA y VENDE contra esta cantidad y al comprar se descuenta ESTA
+  // (no el stock real): así el dueño "juega" con la disponibilidad online sin
+  // tocar el inventario físico. Solo aplica si la empresa tiene tienda (dominio).
+  onlineStock        Int?
+
   // Umbral de alerta de stock bajo (0 = sin alerta). Se compara contra el stock
   // total del producto (suma de variantes).
   minStock Int @default(0)

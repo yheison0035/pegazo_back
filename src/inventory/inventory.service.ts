@@ -240,6 +240,62 @@ export class InventoryService {
     return { success: true, data: updated };
   }
 
+  // Edición rápida de la CANTIDAD de la tienda online (columna "Cantidad tienda
+  // online" en la tabla de inventario). Guarda un bucket virtual SOLO para la
+  // tienda: no toca el stock real. `value` null/'' vacía el campo → la tienda
+  // vuelve a usar el stock real. Scoping por empresa + auditoría. Aplica a
+  // cualquier tipo de negocio con inventario (la visibilidad de la columna en el
+  // CRM depende de que la empresa tenga tienda online con dominio).
+  async setOnlineStock(id: number, value: any, user: any) {
+    if (
+      !hasRole(user.role, [Role.SUPER_ADMIN, Role.ADMIN, Role.RECEPCIONISTA])
+    ) {
+      throw new ForbiddenException('No autorizado');
+    }
+
+    // null / '' / undefined → limpiar (la tienda usa el stock real).
+    let next: number | null;
+    if (value === null || value === undefined || String(value).trim() === '') {
+      next = null;
+    } else {
+      const n = Math.floor(Number(value));
+      if (!Number.isFinite(n) || n < 0) {
+        throw new BadRequestException(
+          'La cantidad de la tienda online debe ser un número entero mayor o igual a 0.',
+        );
+      }
+      next = n;
+    }
+
+    const product = await this.prisma.inventory.findFirst({
+      where: { id, companyId: user.companyId },
+      select: { id: true, onlineStock: true },
+    });
+    if (!product) throw new NotFoundException('Producto no encontrado');
+
+    if (next === product.onlineStock) {
+      return { success: true, data: { id, onlineStock: product.onlineStock } };
+    }
+
+    const updated = await this.prisma.inventory.update({
+      where: { id },
+      data: { onlineStock: next },
+      select: { id: true, onlineStock: true },
+    });
+
+    await this.audit.log({
+      entity: 'inventory',
+      entityId: id,
+      action: 'UPDATE',
+      user,
+      changes: {
+        onlineStock: { before: product.onlineStock, after: next },
+      },
+    });
+
+    return { success: true, data: updated };
+  }
+
   // Búsqueda avanzada de productos y servicios
   async search(term: string, user: any, localIdRaw?: string) {
     const localIds = await getAccessibleLocalIds(this.prisma, user);

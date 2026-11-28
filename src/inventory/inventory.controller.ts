@@ -143,6 +143,18 @@ export class InventoryController {
     return this.inventoryService.renameProduct(id, name, req.user);
   }
 
+  // Edición rápida de la cantidad para la tienda online (columna de la tabla de
+  // inventario). Bucket virtual: no toca el stock real. null/'' limpia el campo.
+  @Roles('SUPER_ADMIN', 'ADMIN', 'RECEPCIONISTA')
+  @Patch(':id/online-stock')
+  setOnlineStock(
+    @Param('id', ParseIntPipe) id: number,
+    @Body('onlineStock') onlineStock: any,
+    @Req() req,
+  ) {
+    return this.inventoryService.setOnlineStock(id, onlineStock, req.user);
+  }
+
   // Disponibilidad del menú (restaurante): cocina/admin/dueño encienden o apagan
   // un plato de la carta. Avisa a los meseros cuando queda NO disponible.
   @Roles('SUPER_ADMIN', 'ADMIN', 'COCINERO')
