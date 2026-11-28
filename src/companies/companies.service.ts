@@ -339,13 +339,19 @@ export class CompaniesService {
   async getStorePayments(user: any) {
     const c = await this.prisma.company.findUnique({
       where: { id: user.companyId },
-      select: { storePaymentMethods: true, wompiEnabled: true, wompiPublicKey: true },
+      select: {
+        storePaymentMethods: true,
+        wompiEnabled: true,
+        wompiPublicKey: true,
+        onlinePaymentDiscountPercent: true,
+      },
     });
     return {
       success: true,
       data: {
         storePaymentMethods: c?.storePaymentMethods || [],
         wompiReady: !!(c?.wompiEnabled && c?.wompiPublicKey),
+        onlinePaymentDiscountPercent: c?.onlinePaymentDiscountPercent ?? 0,
       },
     };
   }
@@ -355,10 +361,21 @@ export class CompaniesService {
     const methods = Array.isArray(dto?.storePaymentMethods)
       ? [...new Set(dto.storePaymentMethods)].filter((m) => ALLOWED.includes(m as string))
       : [];
+    // % de descuento por pagar en línea (incentivo al prepago). Acotado a [0,100].
+    // Si no viene en el body, se conserva el valor actual (no se pisa a 0).
+    const data: any = { storePaymentMethods: methods as string[] };
+    if (dto?.onlinePaymentDiscountPercent !== undefined) {
+      const pct = Math.round(Number(dto.onlinePaymentDiscountPercent));
+      data.onlinePaymentDiscountPercent =
+        Number.isFinite(pct) ? Math.max(0, Math.min(100, pct)) : 0;
+    }
     const c = await this.prisma.company.update({
       where: { id: user.companyId },
-      data: { storePaymentMethods: methods as string[] },
-      select: { storePaymentMethods: true },
+      data,
+      select: {
+        storePaymentMethods: true,
+        onlinePaymentDiscountPercent: true,
+      },
     });
     return { success: true, data: c };
   }
@@ -402,6 +419,10 @@ export class CompaniesService {
 
     // Umbral GLOBAL de envío gratis (aplica a las transportadoras).
     out.freeFrom = numOrNull(src.freeFrom);
+
+    // "El precio ya incluye el envío": oculta los tipos de envío/transportadoras
+    // en el checkout y cobra $0 de envío. El valor del producto ya lo incluye.
+    out.shippingIncluded = src.shippingIncluded === true;
 
     // Transportadoras (contra entrega / envío nacional): tarifa nacional +
     // overrides por departamento, cada una con costo y tiempo de entrega. Se

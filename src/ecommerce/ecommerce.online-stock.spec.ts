@@ -54,3 +54,26 @@ describe('EcommerceService · stock de la tienda (bucket virtual)', () => {
     expect(svc.onlineStockValue(product({ onlineStock: -4 }))).toBe(0);
   });
 });
+
+describe('EcommerceService · descuento por pago en línea', () => {
+  it('aplica el % al subtotal solo cuando el pago es en línea', () => {
+    // 5% de 100.000 = 5.000
+    expect(svc.onlinePaymentDiscount(true, 100000, 5)).toBe(5000);
+    // Contra entrega (no online): sin descuento.
+    expect(svc.onlinePaymentDiscount(false, 100000, 5)).toBe(0);
+  });
+
+  it('sin % configurado no hay descuento', () => {
+    expect(svc.onlinePaymentDiscount(true, 100000, 0)).toBe(0);
+    expect(svc.onlinePaymentDiscount(true, 100000, null)).toBe(0);
+    expect(svc.onlinePaymentDiscount(true, 100000, undefined)).toBe(0);
+  });
+
+  it('redondea a pesos y acota el % a [0,100]', () => {
+    // 5% de 99.999 = 4999,95 → 5000
+    expect(svc.onlinePaymentDiscount(true, 99999, 5)).toBe(5000);
+    // % fuera de rango se acota (negativo → 0; >100 → 100 = todo el subtotal).
+    expect(svc.onlinePaymentDiscount(true, 100000, -10)).toBe(0);
+    expect(svc.onlinePaymentDiscount(true, 100000, 150)).toBe(100000);
+  });
+});

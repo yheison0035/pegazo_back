@@ -415,8 +415,16 @@ model Company {
   //   shipping/local_delivery: { enabled, fee, freeFrom }
   //   pickup/dine_in:          { enabled }
   // null = comportamiento legado (tarifas fijas del storefront), para no afectar
-  // las tiendas ya activas.
+  // las tiendas ya activas. Además admite la clave `shippingIncluded: boolean`:
+  // cuando es true, la tienda OCULTA los tipos de envío/transportadoras en el
+  // checkout y cobra $0 de envío (el precio del producto ya lo incluye).
   storeShipping Json?
+
+  // % de descuento por pagar EN LÍNEA (Wompi) en la tienda online. 0 = sin
+  // descuento (default, no afecta tiendas ya activas). Incentiva el prepago
+  // frente al contra entrega. Se aplica en el backend sobre el subtotal de
+  // productos al crear el pedido (fuente de verdad, no manipulable).
+  onlinePaymentDiscountPercent Int @default(0)
 
   // Documentos legales de la tienda, editables por el dueño DESDE la tienda
   // (edición inline). Mapa { [slug]: { title, html } }. null/vacío = sin texto
@@ -1663,6 +1671,9 @@ model Sale {
   code          String        @unique
   totalAmount   Float
   subtotal      Decimal?      @db.Decimal(14, 2)
+  // Descuento aplicado al total (p. ej. el % por pagar en línea en la tienda
+  // online). 0 = sin descuento. Permite ver subtotal − descuento = total.
+  discountTotal Float         @default(0)
   taxTotal      Decimal       @default(0) @db.Decimal(14, 2)
   invoiceType   InvoiceType   @default(NORMAL)
   paymentMethod PaymentMethod

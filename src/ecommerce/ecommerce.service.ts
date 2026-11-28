@@ -84,6 +84,20 @@ export class EcommerceService {
       }));
   }
 
+  // Descuento (en pesos) por pagar EN LÍNEA: % de la empresa aplicado al subtotal
+  // de productos, acotado a [0,100] y redondeado a pesos. 0 si no es pago online
+  // o si la empresa no tiene descuento configurado. Fuente de verdad del backend.
+  onlinePaymentDiscount(
+    isOnline: boolean,
+    subtotal: number,
+    percent: any,
+  ): number {
+    if (!isOnline) return 0;
+    const pct = Math.max(0, Math.min(100, Number(percent) || 0));
+    if (pct <= 0) return 0;
+    return Math.round((Math.max(0, Number(subtotal) || 0) * pct) / 100);
+  }
+
   /**
    * Convierte un nombre en el slug que usan las URLs de la tienda.
    * Debe dar el mismo resultado que el slug del sitemap y el del front.
@@ -1118,7 +1132,11 @@ export class EcommerceService {
     const subtotal =
       sale.subtotal != null ? Number(sale.subtotal) : null;
     const total = Number(sale.totalAmount) || 0;
-    const shippingCost = subtotal != null ? Math.max(total - subtotal, 0) : null;
+    // Descuento aplicado (p. ej. −5% por pago en línea). total = subtotal +
+    // envío − descuento, así que el envío = total − subtotal + descuento.
+    const discountTotal = Number(sale.discountTotal) || 0;
+    const shippingCost =
+      subtotal != null ? Math.max(total - subtotal + discountTotal, 0) : null;
 
     // Método y estado de pago en texto claro.
     const paymentMethodLabel =
@@ -1160,6 +1178,7 @@ export class EcommerceService {
         deliveryType,
         subtotal,
         shippingCost,
+        discountTotal,
         total,
         amountToPay,
         createdAt: sale.saleDate,
@@ -1349,10 +1368,14 @@ export class EcommerceService {
       const hasCarriers =
         Array.isArray(storeShipping?.carriers) &&
         storeShipping.carriers.some((c: any) => c && c.enabled !== false);
+      // "El precio ya incluye el envío": el dueño oculta los tipos de envío en el
+      // checkout y NO se cobra envío (el costo ya está dentro del precio). Fuente
+      // de verdad del backend: aunque el front mande un shippingCost, se ignora.
+      const shippingIncluded = storeShipping?.shippingIncluded === true;
       let shippingCost = 0;
       let chosenCarrierName: string | null = null;
       let chosenDays: string | null = null;
-      if (!isNoChargeMode(dto.deliveryMethod)) {
+      if (!isNoChargeMode(dto.deliveryMethod) && !shippingIncluded) {
         // Las transportadoras aplican SOLO al envío nacional. El domicilio local
         // usa la tarifa plana del dueño (se confía en el front, es un valor bajo
         // que el dueño define).
@@ -1374,6 +1397,16 @@ export class EcommerceService {
         }
       }
       total += shippingCost;
+
+      // Descuento por pagar EN LÍNEA (Wompi): % configurado por la empresa,
+      // aplicado sobre el subtotal de productos. Se calcula aquí (no se confía en
+      // el front) para que el monto cobrado y el total del pedido cuadren.
+      const discountTotal = this.onlinePaymentDiscount(
+        isOnline,
+        itemsSubtotal,
+        (website.company as any)?.onlinePaymentDiscountPercent,
+      );
+      total = Math.max(0, total - discountTotal);
 
       /** ACTORES DEL CHECKOUT (se crean/resuelven si la empresa no los tenía) */
       // Si el cliente inició sesión, el pedido queda a SU nombre. Si NO inició
@@ -1458,6 +1491,7 @@ export class EcommerceService {
           code: `${this.buildOrderPrefix(website.company?.name)}-${Date.now()}`,
           totalAmount: total,
           subtotal: itemsSubtotal,
+          discountTotal,
           notes: saleNotes,
 
           paymentMethod: dto.paymentMethod,
@@ -1498,6 +1532,12 @@ export class EcommerceService {
         orderCode: sale.code,
         saleId: sale.id,
         paymentMethod: dto.paymentMethod,
+        // Montos calculados por el backend (fuente de verdad). El front cobra en
+        // Wompi EXACTAMENTE este `total` para que no haya descuadre con el pedido.
+        subtotal: itemsSubtotal,
+        shippingCost,
+        discountTotal,
+        total,
       };
     });
 
