@@ -913,6 +913,9 @@ export class EcommerceService {
       include: {
         images: { orderBy: { position: 'asc' } },
         variants: true,
+        // Marca y categoría enriquecen el SEO (keywords + datos estructurados).
+        brand: true,
+        category: true,
         // En la tienda solo se muestran las características/especificaciones
         // marcadas como visibles (se pueden ocultar sin borrarlas).
         features: { where: { visible: true }, orderBy: { order: 'asc' } },
@@ -951,6 +954,10 @@ export class EcommerceService {
         discount,
         images: product.images.map((i) => i.url),
         colors,
+        // Datos para SEO (datos estructurados de producto y palabras clave).
+        brand: product.brand?.name ?? null,
+        category: product.category?.name ?? null,
+        gtin: product.barcode ?? null,
         features: product.features,
         specifications: product.specifications,
       },
@@ -1062,6 +1069,12 @@ export class EcommerceService {
         category: {
           select: { name: true },
         },
+        // Imagen principal para el sitemap de im\u00e1genes (tr\u00e1fico de Google Im\u00e1genes).
+        images: {
+          select: { url: true },
+          orderBy: { position: 'asc' },
+          take: 1,
+        },
       },
     });
 
@@ -1073,6 +1086,7 @@ export class EcommerceService {
         .replace(/[\u0300-\u036f]/g, '')
         .replace(/\s+/g, '-'),
       updatedAt: p.updatedAt,
+      image: p.images?.[0]?.url ?? null,
     }));
   }
 
