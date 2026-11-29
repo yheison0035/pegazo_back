@@ -13,6 +13,8 @@ import { CreateSignatureDto } from './dto/create-signature.dto';
 import { PrismaService } from '@/prisma.service';
 import { MailService } from '@/mail/mail.service';
 import { RealtimeService } from '@/realtime/realtime.service';
+import { NotificationsService } from '@/notifications/notifications.service';
+import { PushService } from '@/push/push.service';
 import { WebsiteGuard } from '@/common/guards/website.guard';
 import { Website } from '@/common/decorators/website.decorator';
 import { WebsiteContext } from '@/modules/website/interfaces/website-context.interface';
@@ -24,6 +26,8 @@ export class WompiController {
     private readonly prisma: PrismaService,
     private readonly mail: MailService,
     private readonly realtime: RealtimeService,
+    private readonly notifications: NotificationsService,
+    private readonly push: PushService,
   ) {}
 
   // Firma de integridad para el checkout de la TIENDA. Usa el secreto de la
@@ -254,8 +258,54 @@ export class WompiController {
       // en tiempo real (sin recargar). Avisamos a los clientes de la empresa.
       this.realtime.emit(companyId, 'orders', 'paid');
       this.sendPaymentConfirmation(saleId, companyId).catch(() => undefined);
+      // Pedido pagado = pedido real: avisamos al negocio (campana + push).
+      void this.notifyNewOrder(saleId, companyId);
     }
     return processed;
+  }
+
+  // Avisa al negocio (campana in-app + push al dispositivo) que entró un pedido
+  // nuevo PAGADO EN LÍNEA. Nunca lanza: un fallo de aviso no afecta el pago.
+  private async notifyNewOrder(saleId: number, companyId: number) {
+    try {
+      if (!companyId) return;
+      const sale = await this.prisma.sale.findUnique({
+        where: { id: saleId },
+        select: {
+          code: true,
+          totalAmount: true,
+          ecommerceCustomer: { select: { firstName: true, lastName: true } },
+        },
+      });
+      if (!sale) return;
+      const amount = `$${Math.round(
+        Number(sale.totalAmount) || 0,
+      ).toLocaleString('es-CO')}`;
+      const name = `${sale.ecommerceCustomer?.firstName ?? ''} ${
+        sale.ecommerceCustomer?.lastName ?? ''
+      }`.trim();
+      const who = name ? ` de ${name}` : '';
+      const body = `Pedido ${sale.code}${who} por ${amount} (pago en línea).`;
+      await this.notifications
+        .createForRoles(companyId, ['SUPER_ADMIN', 'ADMIN'], {
+          type: 'NEW_ORDER',
+          title: '🛒 Nuevo pedido',
+          body,
+          url: '/dashboard/orders',
+          data: { orderCode: sale.code, source: 'ECOMMERCE', online: true },
+        })
+        .catch(() => null);
+      await this.push
+        .sendToCompanyRoles(companyId, ['SUPER_ADMIN', 'ADMIN'], {
+          title: '🛒 Nuevo pedido',
+          body,
+          url: '/dashboard/orders',
+          tag: 'orders-new',
+        })
+        .catch(() => null);
+    } catch {
+      /* los avisos nunca deben tumbar el webhook de pago */
+    }
   }
 
   // Cancela un pedido con pago fallido (solo si seguía EN_VALIDACION; no toca uno

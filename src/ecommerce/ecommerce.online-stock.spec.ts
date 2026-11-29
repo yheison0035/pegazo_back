@@ -77,3 +77,65 @@ describe('EcommerceService · descuento por pago en línea', () => {
     expect(svc.onlinePaymentDiscount(true, 100000, 150)).toBe(100000);
   });
 });
+
+describe('EcommerceService · aviso de pedido nuevo', () => {
+  const ROLES = ['SUPER_ADMIN', 'ADMIN'];
+
+  it('crea notificación (campana) y push al dueño/admins con el detalle', async () => {
+    const createForRoles = jest.fn().mockResolvedValue({ count: 1 });
+    const sendToCompanyRoles = jest.fn().mockResolvedValue(undefined);
+    const s = new EcommerceService(
+      {} as any,
+      {} as any,
+      {} as any,
+      { createForRoles } as any,
+      { sendToCompanyRoles } as any,
+    ) as any;
+
+    await s.notifyNewOrder(7, {
+      orderCode: 'ABC-1',
+      total: 120000,
+      customerName: 'Ana Pérez',
+      online: false,
+    });
+
+    expect(createForRoles).toHaveBeenCalledWith(
+      7,
+      ROLES,
+      expect.objectContaining({ type: 'NEW_ORDER', url: '/dashboard/orders' }),
+    );
+    expect(sendToCompanyRoles).toHaveBeenCalledWith(
+      7,
+      ROLES,
+      expect.objectContaining({ tag: 'orders-new', url: '/dashboard/orders' }),
+    );
+    const body = createForRoles.mock.calls[0][2].body;
+    expect(body).toContain('ABC-1');
+    expect(body).toContain('Ana Pérez');
+    expect(body).toContain('$120.000');
+    expect(body).toContain('contra entrega');
+  });
+
+  it('en pago en línea el cuerpo lo indica', async () => {
+    const createForRoles = jest.fn().mockResolvedValue({ count: 1 });
+    const s = new EcommerceService(
+      {} as any,
+      {} as any,
+      {} as any,
+      { createForRoles } as any,
+      { sendToCompanyRoles: jest.fn().mockResolvedValue(undefined) } as any,
+    ) as any;
+    await s.notifyNewOrder(3, { orderCode: 'X-9', total: 50000, online: true });
+    expect(createForRoles.mock.calls[0][2].body).toContain('pago en línea');
+  });
+
+  it('no falla sin companyId ni con deps ausentes', async () => {
+    const s = new EcommerceService({} as any, {} as any) as any;
+    await expect(
+      s.notifyNewOrder(0, { orderCode: 'X', total: 0, online: true }),
+    ).resolves.toBeUndefined();
+    await expect(
+      s.notifyNewOrder(5, { orderCode: 'Y', total: 10, online: false }),
+    ).resolves.toBeUndefined();
+  });
+});

@@ -13,6 +13,9 @@ import {
   pickOption,
   isNoChargeMode,
 } from './shipping.util';
+import { RealtimeService } from '@/realtime/realtime.service';
+import { NotificationsService } from '@/notifications/notifications.service';
+import { PushService } from '@/push/push.service';
 
 const SORT_OPTIONS = [
   { label: 'Precio: menor a mayor', value: 'price_asc' },
@@ -21,11 +24,19 @@ const SORT_OPTIONS = [
   { label: 'Z - A', value: 'name_desc' },
 ];
 
+// Quién recibe el aviso de un pedido nuevo (campana + push): dueño y admins.
+const ORDER_NOTIFY_ROLES = ['SUPER_ADMIN', 'ADMIN'];
+
 @Injectable()
 export class EcommerceService {
+  // Los deps de avisos (realtime/notifications/push) son opcionales en los tests
+  // (se instancia el servicio con menos args); en producción NestJS los inyecta.
   constructor(
     private readonly prisma: PrismaService,
     private readonly mail: MailService,
+    private readonly realtime?: RealtimeService,
+    private readonly notifications?: NotificationsService,
+    private readonly push?: PushService,
   ) {}
 
   /**
@@ -1548,9 +1559,71 @@ export class EcommerceService {
       this.sendCodConfirmation(result.saleId, website.companyId).catch(() => {
         /* el fallo de correo no debe afectar la creación del pedido */
       });
+      // Contra entrega = pedido confirmado al instante: refresca el CRM en vivo
+      // y avisa al negocio (campana + push). (En pago en línea el aviso lo manda
+      // el webhook de Wompi cuando el pago queda APROBADO, no antes.)
+      this.realtime?.emit(website.companyId, 'orders', 'create');
+      void this.notifyNewOrder(website.companyId, {
+        orderCode: result.orderCode,
+        total: result.total,
+        customerName: `${dto.customer?.firstName ?? ''} ${
+          dto.customer?.lastName ?? ''
+        }`.trim(),
+        online: false,
+      });
     }
 
     return result;
+  }
+
+  // Formatea un monto en pesos para los avisos ("$120.000").
+  private formatCop(amount: number): string {
+    return `$${Math.round(Number(amount) || 0).toLocaleString('es-CO')}`;
+  }
+
+  // Avisa al negocio (campana in-app + push al dispositivo) que entró un pedido
+  // nuevo. Nunca lanza: un fallo de aviso no debe afectar la venta.
+  private async notifyNewOrder(
+    companyId: number,
+    info: {
+      orderCode: string;
+      total: number;
+      customerName?: string;
+      online: boolean;
+    },
+  ) {
+    try {
+      if (!companyId) return;
+      const amount = this.formatCop(info.total);
+      const who = info.customerName?.trim()
+        ? ` de ${info.customerName.trim()}`
+        : '';
+      const channel = info.online ? 'pago en línea' : 'contra entrega';
+      const body = `Pedido ${info.orderCode}${who} por ${amount} (${channel}).`;
+      await this.notifications
+        ?.createForRoles(companyId, ORDER_NOTIFY_ROLES, {
+          type: 'NEW_ORDER',
+          title: '🛒 Nuevo pedido',
+          body,
+          url: '/dashboard/orders',
+          data: {
+            orderCode: info.orderCode,
+            source: 'ECOMMERCE',
+            online: info.online,
+          },
+        })
+        .catch(() => null);
+      await this.push
+        ?.sendToCompanyRoles(companyId, ORDER_NOTIFY_ROLES, {
+          title: '🛒 Nuevo pedido',
+          body,
+          url: '/dashboard/orders',
+          tag: 'orders-new',
+        })
+        .catch(() => null);
+    } catch {
+      /* los avisos nunca deben tumbar la operación */
+    }
   }
 
   // Correo de confirmación para pedidos CONTRA ENTREGA (pago al recibir).
