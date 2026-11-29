@@ -656,6 +656,35 @@ export class SalesService {
 
   // Actualiza el cumplimiento del pedido: estado de envío + datos de la guía
   // (transportadora, número, fechas). Crea el Shipment si no existe.
+  // Restaura el stock de un item respetando el "bucket" de la TIENDA ONLINE:
+  // si el pedido es de la tienda y el producto maneja cantidad online
+  // (Inventory.onlineStock != null), se devuelve a ESE bucket —que fue el que se
+  // descontó al crear/pagar el pedido—, nunca al stock real de la variante. Para
+  // ventas físicas (POS) o productos sin bucket online, se restaura el stock real
+  // de la variante, como siempre.
+  private async restoreItemStock(
+    tx: Prisma.TransactionClient,
+    variantId: number,
+    quantity: number,
+    isEcommerce: boolean,
+  ) {
+    if (isEcommerce) {
+      const variant = await tx.inventoryVariant.findUnique({
+        where: { id: variantId },
+        select: { inventory: { select: { id: true, onlineStock: true } } },
+      });
+      const inv = variant?.inventory;
+      if (inv && inv.onlineStock != null) {
+        await tx.inventory.update({
+          where: { id: inv.id },
+          data: { onlineStock: { increment: quantity } },
+        });
+        return;
+      }
+    }
+    await this.stockService.increment(variantId, quantity, tx);
+  }
+
   // Cancela un pedido de la tienda y devuelve el stock SOLO si realmente se había
   // descontado (contra entrega, o pago en línea ya PAGADO). Los pedidos online
   // sin confirmar (EN_VALIDACION) nunca descontaron, así que no se restaura.
@@ -682,10 +711,11 @@ export class SalesService {
       if (stockWasTaken) {
         for (const item of sale.items) {
           if (item.inventoryVariantId) {
-            await this.stockService.increment(
+            await this.restoreItemStock(
+              tx,
               item.inventoryVariantId,
               item.quantity,
-              tx,
+              sale.source === 'ECOMMERCE',
             );
           }
         }
@@ -1999,10 +2029,11 @@ export class SalesService {
       if (!stockNeverTaken) {
         for (const item of sale.items) {
           if (item.inventoryVariantId) {
-            await this.stockService.increment(
+            await this.restoreItemStock(
+              tx,
               item.inventoryVariantId,
               item.quantity,
-              tx,
+              sale.source === 'ECOMMERCE',
             );
           }
         }
