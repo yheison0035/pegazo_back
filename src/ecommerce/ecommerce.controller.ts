@@ -144,6 +144,14 @@ export class EcommerceController {
     return this.ecommerceService.getProductsForSitemap(website);
   }
 
+  // Productos para el feed de Google Merchant (lo arma la tienda en XML).
+  @Public()
+  @UseGuards(WebsiteGuard)
+  @Get('feed/products')
+  getProductsForFeed(@Website() website: WebsiteContext) {
+    return this.ecommerceService.getProductsForFeed(website);
+  }
+
   @Public()
   @UseGuards(WebsiteGuard)
   @Post('checkout')

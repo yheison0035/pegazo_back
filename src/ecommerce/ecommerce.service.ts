@@ -1090,6 +1090,47 @@ export class EcommerceService {
     }));
   }
 
+  // Productos para el FEED de Google Merchant (Shopping gratis y Ads). Trae todos
+  // los atributos que exige Google: id, título, descripción, imagen, precio,
+  // disponibilidad, marca y GTIN. Multi-tenant: solo los del local del dominio.
+  async getProductsForFeed(website: WebsiteContext) {
+    const { localId } = website;
+
+    const products = await this.prisma.inventory.findMany({
+      where: { status: 'ACTIVO', localId },
+      orderBy: { updatedAt: 'desc' },
+      include: {
+        images: { select: { url: true }, orderBy: { position: 'asc' }, take: 1 },
+        variants: true,
+        brand: { select: { name: true } },
+        category: { select: { name: true } },
+      },
+    });
+
+    return products
+      .filter((p) => p.slug && p.category?.name)
+      .map((p) => {
+        const { price, oldPrice } = this.priceInfo(p);
+        const stock = this.displayStock(p);
+        const inStock = p.trackStock === false || stock > 0;
+        return {
+          id: p.id,
+          name: p.name,
+          description: p.description ?? '',
+          slug: p.slug,
+          category: this.slugify(p.category!.name),
+          categoryName: p.category!.name,
+          // price = precio regular; salePrice = precio con descuento (si aplica).
+          price: oldPrice && oldPrice > price ? oldPrice : price,
+          salePrice: oldPrice && oldPrice > price ? price : null,
+          availability: inStock ? 'in_stock' : 'out_of_stock',
+          brand: p.brand?.name ?? null,
+          gtin: p.barcode ?? null,
+          image: p.images?.[0]?.url ?? null,
+        };
+      });
+  }
+
   /* CHECKOUT ECOMMERCE */
 
   /**
