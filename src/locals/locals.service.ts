@@ -211,6 +211,7 @@ export class LocalsService {
         email: dto.email ?? null,
         status: dto.status ?? Status.ACTIVO,
         managerId: dto.managerId ?? null,
+        posPaperWidth: Number(dto.posPaperWidth) === 58 ? 58 : 80,
 
         companyId,
       },
@@ -255,6 +256,10 @@ export class LocalsService {
       ...(dto.nit !== undefined && { nit: dto.nit }),
       ...(dto.email !== undefined && { email: dto.email }),
       ...(dto.status !== undefined && { status: dto.status }),
+      ...(dto.posPaperWidth !== undefined && {
+        // Solo 58 u 80 (cualquier otro valor cae a 80 por seguridad).
+        posPaperWidth: Number(dto.posPaperWidth) === 58 ? 58 : 80,
+      }),
     };
 
     if (dto.managerId !== undefined) {

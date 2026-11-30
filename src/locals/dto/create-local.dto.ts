@@ -1,4 +1,5 @@
-import { IsOptional, IsString, IsInt, IsEnum } from 'class-validator';
+import { IsOptional, IsString, IsInt, IsEnum, IsIn } from 'class-validator';
+import { Type } from 'class-transformer';
 import { Status } from '@prisma/client';
 
 export class CreateLocalDto {
@@ -46,4 +47,10 @@ export class CreateLocalDto {
   @IsOptional()
   @IsEnum(Status)
   status?: Status;
+
+  // Ancho de la impresora POS de la sede: 58 u 80 mm (por defecto 80).
+  @IsOptional()
+  @Type(() => Number)
+  @IsIn([58, 80])
+  posPaperWidth?: number;
 }

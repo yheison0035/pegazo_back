@@ -787,6 +787,10 @@ model Local {
   // empresa. Cada sede es independiente: cambiar la de una no afecta a otra.
   crmTheme   String?
   crmFont    String?
+  // Ancho de la impresora POS de ESTA sede (mm): 58 u 80. Cada local puede tener
+  // una impresora distinta; la factura impresa se ajusta a este ancho (1:1, sin
+  // escalar) para que salga nítida en cualquier impresora.
+  posPaperWidth Int @default(80)
   status     Status  @default(ACTIVO)
 
   managerId Int?
