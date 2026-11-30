@@ -370,6 +370,122 @@ export class InventoryService {
     return this.onlineStockResult(id);
   }
 
+  // Precio: null/'' → null (si se permite); si no, número >= 0.
+  private parsePrice(value: any, allowNull: boolean): number | null {
+    if (value === null || value === undefined || String(value).trim() === '') {
+      if (allowNull) return null;
+      throw new BadRequestException('El precio es obligatorio.');
+    }
+    const n = Number(value);
+    if (!Number.isFinite(n) || n < 0) {
+      throw new BadRequestException(
+        'El precio debe ser un número mayor o igual a 0.',
+      );
+    }
+    return n;
+  }
+
+  // Edición rápida (doble clic en la tabla de inventario) de campos sueltos:
+  // precio de venta (físico), precio online, precio anterior (tachado online),
+  // categoría y marca. Solo escribe los campos que llegan; aislamiento por
+  // empresa + auditoría. No toca variantes ni stock.
+  async quickEdit(id: number, dto: any, user: any) {
+    if (
+      !hasRole(user.role, [Role.SUPER_ADMIN, Role.ADMIN, Role.RECEPCIONISTA])
+    ) {
+      throw new ForbiddenException('No autorizado');
+    }
+
+    const product = await this.prisma.inventory.findFirst({
+      where: { id, companyId: user.companyId },
+      select: {
+        id: true,
+        salePrice: true,
+        onlinePrice: true,
+        oldPrice: true,
+        categoryId: true,
+        brandId: true,
+      },
+    });
+    if (!product) throw new NotFoundException('Producto no encontrado');
+
+    const data: Record<string, unknown> = {};
+    const changes: Record<string, unknown> = {};
+
+    if (dto.salePrice !== undefined) {
+      const v = this.parsePrice(dto.salePrice, false);
+      data.salePrice = v;
+      changes.salePrice = { before: product.salePrice, after: v };
+    }
+    if (dto.onlinePrice !== undefined) {
+      const v = this.parsePrice(dto.onlinePrice, true);
+      data.onlinePrice = v;
+      changes.onlinePrice = { before: product.onlinePrice, after: v };
+    }
+    if (dto.oldPrice !== undefined) {
+      const v = this.parsePrice(dto.oldPrice, true);
+      data.oldPrice = v;
+      changes.oldPrice = { before: product.oldPrice, after: v };
+    }
+    if (dto.categoryId !== undefined) {
+      const cid =
+        dto.categoryId === null || String(dto.categoryId).trim() === ''
+          ? null
+          : Number(dto.categoryId);
+      if (cid != null) {
+        const cat = await this.prisma.category.findFirst({
+          where: { id: cid, companyId: user.companyId },
+          select: { id: true },
+        });
+        if (!cat) throw new BadRequestException('Categoría no válida.');
+      }
+      data.categoryId = cid;
+      changes.categoryId = { before: product.categoryId, after: cid };
+    }
+    if (dto.brandId !== undefined) {
+      const bid =
+        dto.brandId === null || String(dto.brandId).trim() === ''
+          ? null
+          : Number(dto.brandId);
+      if (bid != null) {
+        const br = await this.prisma.brand.findFirst({
+          where: { id: bid, companyId: user.companyId },
+          select: { id: true },
+        });
+        if (!br) throw new BadRequestException('Marca no válida.');
+      }
+      data.brandId = bid;
+      changes.brandId = { before: product.brandId, after: bid };
+    }
+
+    if (Object.keys(data).length === 0) {
+      return { success: true, data: { id } };
+    }
+
+    const updated = await this.prisma.inventory.update({
+      where: { id },
+      data,
+      select: {
+        id: true,
+        salePrice: true,
+        onlinePrice: true,
+        oldPrice: true,
+        category: { select: { id: true, name: true } },
+        brand: { select: { id: true, name: true } },
+      },
+    });
+
+    await this.audit.log({
+      entity: 'inventory',
+      entityId: id,
+      action: 'UPDATE',
+      user,
+      changes,
+    });
+
+    return { success: true, data: updated };
+  }
+
   // Devuelve el estado actual del stock online del producto (número del producto
   // + bucket por color de cada variante), para que la tabla del CRM se refresque.
   private async onlineStockResult(id: number) {

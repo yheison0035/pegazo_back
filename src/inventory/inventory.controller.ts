@@ -156,6 +156,18 @@ export class InventoryController {
     return this.inventoryService.setOnlineStock(id, body, req.user);
   }
 
+  // Edición rápida (doble clic en la tabla): precio físico, precio online,
+  // precio anterior, categoría y marca. Solo escribe los campos presentes.
+  @Roles('SUPER_ADMIN', 'ADMIN', 'RECEPCIONISTA')
+  @Patch(':id/quick-edit')
+  quickEdit(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() body: any,
+    @Req() req,
+  ) {
+    return this.inventoryService.quickEdit(id, body, req.user);
+  }
+
   // Disponibilidad del menú (restaurante): cocina/admin/dueño encienden o apagan
   // un plato de la carta. Avisa a los meseros cuando queda NO disponible.
   @Roles('SUPER_ADMIN', 'ADMIN', 'COCINERO')
