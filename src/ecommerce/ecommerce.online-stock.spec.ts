@@ -16,8 +16,8 @@ const product = (over: any = {}) => ({
 });
 
 describe('EcommerceService · stock de la tienda (bucket virtual)', () => {
-  it('sin cantidad online usa el stock real (suma de variantes)', () => {
-    expect(svc.displayStock(product())).toBe(3);
+  it('sin cantidad online queda SIN STOCK (0): la tienda no usa el stock real', () => {
+    expect(svc.displayStock(product())).toBe(0);
   });
 
   it('con cantidad online definida usa ESA cantidad, no el stock real', () => {
@@ -37,9 +37,12 @@ describe('EcommerceService · stock de la tienda (bucket virtual)', () => {
     expect(svc.displayStock(product({ onlineStock: 0 }))).toBe(0);
   });
 
-  it('sin cantidad online, los colores ocultan variantes sin stock (comportamiento actual)', () => {
+  it('sin cantidad online, TODOS los colores quedan en 0 (sin stock), no usan el real', () => {
     const colors = svc.displayColors(product());
-    expect(colors.map((c: any) => c.name)).toEqual(['Azul']);
+    expect(colors.map((c: any) => [c.name, c.stock])).toEqual([
+      ['Rojo', 0],
+      ['Azul', 0],
+    ]);
   });
 
   it('con cantidad online, TODAS las variantes se muestran con el stock virtual', () => {
@@ -72,7 +75,7 @@ describe('EcommerceService · stock de la tienda (bucket virtual)', () => {
     expect(svc.displayStock(p)).toBe(13);
   });
 
-  it('por color: una variante sin bucket cae a su stock real', () => {
+  it('por color: una variante sin bucket queda en 0 (sin stock), no usa el real', () => {
     const p = product({
       onlineStock: null,
       variants: [
@@ -83,9 +86,9 @@ describe('EcommerceService · stock de la tienda (bucket virtual)', () => {
     const colors = svc.displayColors(p);
     expect(colors.map((c: any) => [c.name, c.stock])).toEqual([
       ['Rojo', 7],
-      ['Azul', 3],
+      ['Azul', 0],
     ]);
-    expect(svc.displayStock(p)).toBe(10);
+    expect(svc.displayStock(p)).toBe(7);
   });
 
   it('por color tiene prioridad sobre el bucket del producto', () => {
@@ -95,6 +98,24 @@ describe('EcommerceService · stock de la tienda (bucket virtual)', () => {
     });
     expect(svc.displayColors(p)[0].stock).toBe(2);
     expect(svc.displayStock(p)).toBe(2);
+  });
+
+  it('elaborados (trackStock=false) no controlan stock: conservan su comportamiento', () => {
+    const p = product({
+      trackStock: false,
+      onlineStock: null,
+      variants: [
+        { id: 1, color: 'Único', size: null, stock: 0 },
+        { id: 2, color: 'Grande', size: null, stock: 5 },
+      ],
+    });
+    // Se muestran todas las variantes con su stock real; la tienda las vende
+    // siempre (soldOut solo aplica cuando trackStock !== false).
+    expect(svc.displayColors(p).map((c: any) => [c.name, c.stock])).toEqual([
+      ['Único', 0],
+      ['Grande', 5],
+    ]);
+    expect(svc.displayStock(p)).toBe(5);
   });
 });
 
