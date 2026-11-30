@@ -2687,6 +2687,16 @@ model PlatformPaymentSettings {
   updatedAt      DateTime @updatedAt
 }
 
+// Ajustes GENERALES de la plataforma, editables por el SUPER_PLATFORM_ADMIN.
+// Singleton (id=1). Empieza con el número de WhatsApp para cotizar de la
+// landing (pegazo.co); la landing lo lee por un endpoint público.
+model PlatformSettings {
+  id           Int      @id @default(1)
+  landingPhone String   @default("573133274389") // solo dígitos, con indicativo (57...)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
 // NOTA: el "plan separe" (apartado) NO usa modelo propio. Es una Sale normal
 // con paymentStatus=PLAN_SEPARE que no descuenta stock hasta ENTREGARSE; los
 // abonos usan SalePayment (el mismo modelo del fiado). Ver sales.service.ts.
