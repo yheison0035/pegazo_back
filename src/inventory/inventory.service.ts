@@ -246,42 +246,116 @@ export class InventoryService {
   // vuelve a usar el stock real. Scoping por empresa + auditoría. Aplica a
   // cualquier tipo de negocio con inventario (la visibilidad de la columna en el
   // CRM depende de que la empresa tenga tienda online con dominio).
-  async setOnlineStock(id: number, value: any, user: any) {
+  // Normaliza un valor de cantidad online: null/'' → null (limpiar); si no, un
+  // entero >= 0. Lanza 400 si es inválido.
+  private parseOnlineQty(value: any): number | null {
+    if (value === null || value === undefined || String(value).trim() === '') {
+      return null;
+    }
+    const n = Math.floor(Number(value));
+    if (!Number.isFinite(n) || n < 0) {
+      throw new BadRequestException(
+        'La cantidad de la tienda online debe ser un número entero mayor o igual a 0.',
+      );
+    }
+    return n;
+  }
+
+  // Edición rápida de la cantidad para la tienda online. Acepta dos modos
+  // (excluyentes), además del valor crudo legado:
+  //   - { onlineStock }  → número ÚNICO del producto (bucket compartido); limpia
+  //                        los buckets por color de todas las variantes.
+  //   - { variants: [{ variantId, onlineStock }] } → cantidad POR COLOR; limpia
+  //                        el bucket del producto para no mezclar los dos modos.
+  // null/'' en cualquiera limpia ese bucket (la tienda vuelve al stock real).
+  async setOnlineStock(id: number, input: any, user: any) {
     if (
       !hasRole(user.role, [Role.SUPER_ADMIN, Role.ADMIN, Role.RECEPCIONISTA])
     ) {
       throw new ForbiddenException('No autorizado');
     }
 
-    // null / '' / undefined → limpiar (la tienda usa el stock real).
-    let next: number | null;
-    if (value === null || value === undefined || String(value).trim() === '') {
-      next = null;
+    // Admite el shape { onlineStock }, { variants } o un valor crudo (legado).
+    let variants: Array<{ variantId: any; onlineStock: any }> | undefined;
+    let singleValue: any;
+    if (input && typeof input === 'object' && !Array.isArray(input)) {
+      if (Array.isArray(input.variants)) variants = input.variants;
+      else singleValue = input.onlineStock;
     } else {
-      const n = Math.floor(Number(value));
-      if (!Number.isFinite(n) || n < 0) {
-        throw new BadRequestException(
-          'La cantidad de la tienda online debe ser un número entero mayor o igual a 0.',
-        );
-      }
-      next = n;
+      singleValue = input;
     }
 
     const product = await this.prisma.inventory.findFirst({
       where: { id, companyId: user.companyId },
-      select: { id: true, onlineStock: true },
+      select: {
+        id: true,
+        onlineStock: true,
+        variants: { select: { id: true, onlineStock: true } },
+      },
     });
     if (!product) throw new NotFoundException('Producto no encontrado');
 
-    if (next === product.onlineStock) {
-      return { success: true, data: { id, onlineStock: product.onlineStock } };
+    // ---- Modo POR COLOR ----
+    if (variants) {
+      const ownIds = new Set(product.variants.map((v) => v.id));
+      const updates: Array<{ variantId: number; next: number | null }> = [];
+      for (const row of variants) {
+        const variantId = Number(row?.variantId);
+        if (!ownIds.has(variantId)) continue; // ignora variantes ajenas
+        updates.push({ variantId, next: this.parseOnlineQty(row?.onlineStock) });
+      }
+
+      await this.prisma.$transaction([
+        // Limpia el bucket del producto (no se mezclan los dos modos).
+        this.prisma.inventory.update({
+          where: { id },
+          data: { onlineStock: null },
+        }),
+        ...updates.map((u) =>
+          this.prisma.inventoryVariant.update({
+            where: { id: u.variantId },
+            data: { onlineStock: u.next },
+          }),
+        ),
+      ]);
+
+      await this.audit.log({
+        entity: 'inventory',
+        entityId: id,
+        action: 'UPDATE',
+        user,
+        changes: {
+          onlineStockByColor: updates.map((u) => ({
+            variantId: u.variantId,
+            onlineStock: u.next,
+          })),
+        },
+      });
+
+      return this.onlineStockResult(id);
     }
 
-    const updated = await this.prisma.inventory.update({
-      where: { id },
-      data: { onlineStock: next },
-      select: { id: true, onlineStock: true },
-    });
+    // ---- Modo NÚMERO ÚNICO (legado) ----
+    const next = this.parseOnlineQty(singleValue);
+    const hadVariantBuckets = product.variants.some(
+      (v) => v.onlineStock != null,
+    );
+
+    if (next === product.onlineStock && !hadVariantBuckets) {
+      return this.onlineStockResult(id);
+    }
+
+    await this.prisma.$transaction([
+      this.prisma.inventory.update({
+        where: { id },
+        data: { onlineStock: next },
+      }),
+      // Al fijar un número único se limpian los buckets por color.
+      this.prisma.inventoryVariant.updateMany({
+        where: { inventoryId: id, onlineStock: { not: null } },
+        data: { onlineStock: null },
+      }),
+    ]);
 
     await this.audit.log({
       entity: 'inventory',
@@ -293,7 +367,24 @@ export class InventoryService {
       },
     });
 
-    return { success: true, data: updated };
+    return this.onlineStockResult(id);
+  }
+
+  // Devuelve el estado actual del stock online del producto (número del producto
+  // + bucket por color de cada variante), para que la tabla del CRM se refresque.
+  private async onlineStockResult(id: number) {
+    const fresh = await this.prisma.inventory.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        onlineStock: true,
+        variants: {
+          where: { isActive: true },
+          select: { id: true, color: true, size: true, onlineStock: true },
+        },
+      },
+    });
+    return { success: true, data: fresh };
   }
 
   // Búsqueda avanzada de productos y servicios

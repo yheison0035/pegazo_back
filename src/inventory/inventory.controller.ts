@@ -149,10 +149,11 @@ export class InventoryController {
   @Patch(':id/online-stock')
   setOnlineStock(
     @Param('id', ParseIntPipe) id: number,
-    @Body('onlineStock') onlineStock: any,
+    @Body() body: any,
     @Req() req,
   ) {
-    return this.inventoryService.setOnlineStock(id, onlineStock, req.user);
+    // Acepta { onlineStock } (número único) o { variants: [...] } (por color).
+    return this.inventoryService.setOnlineStock(id, body, req.user);
   }
 
   // Disponibilidad del menú (restaurante): cocina/admin/dueño encienden o apagan

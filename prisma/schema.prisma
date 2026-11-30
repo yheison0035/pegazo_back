@@ -1010,6 +1010,11 @@ model InventoryVariant {
   color    String
   size     String? // talla (ropa/calzado); opcional
   stock    Float   @default(0) // admite decimales para venta por peso (kg)
+  // Cantidad VIRTUAL que la tienda online muestra/vende para ESTA variante
+  // (color). Null = esta variante no tiene bucket propio; cae al bucket del
+  // producto (Inventory.onlineStock) o, si tampoco, al stock real. Permite
+  // editar el stock online POR COLOR desde la tabla de inventario.
+  onlineStock Float? // bucket virtual por color (independiente del stock real)
   sku      String  @unique
 
   isActive Boolean @default(true)

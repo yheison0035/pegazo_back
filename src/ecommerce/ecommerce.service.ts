@@ -66,10 +66,39 @@ export class EcommerceService {
       : null;
   }
 
-  // Stock que VE la tienda online para un producto: si tiene cantidad online
-  // definida se usa ESA (bucket virtual); si no, el stock real (suma de
-  // variantes), como hasta ahora.
+  // Cantidad online de UNA variante (bucket por color) o null.
+  private variantOnlineValue(x: any): number | null {
+    return x?.onlineStock != null
+      ? Math.max(0, Math.floor(Number(x.onlineStock) || 0))
+      : null;
+  }
+
+  // ¿El producto tiene al menos un color con bucket propio (stock online por
+  // color)? En ese modo la disponibilidad se maneja variante por variante.
+  private hasVariantOnline(product: any): boolean {
+    return (product?.variants || []).some((x: any) => x?.onlineStock != null);
+  }
+
+  // Stock online EFECTIVO de una variante (precedencia: color → producto → real).
+  private variantDisplayStock(product: any, x: any): number {
+    const vv = this.variantOnlineValue(x);
+    if (vv != null) return vv;
+    const pv = this.onlineStockValue(product);
+    if (pv != null) return pv;
+    return Number(x.stock) || 0;
+  }
+
+  // Stock que VE la tienda online para un producto:
+  //  - por color: suma del bucket de cada variante (su online o su real);
+  //  - único (bucket producto): ESE número compartido;
+  //  - sin nada: el stock real (suma de variantes), como hasta ahora.
   private displayStock(product: any): number {
+    if (this.hasVariantOnline(product)) {
+      return (product.variants || []).reduce(
+        (s: number, x: any) => s + this.variantDisplayStock(product, x),
+        0,
+      );
+    }
     const v = this.onlineStockValue(product);
     if (v != null) return v;
     return (product.variants || []).reduce(
@@ -78,20 +107,20 @@ export class EcommerceService {
     );
   }
 
-  // Colores/variantes disponibles para la tienda. Con cantidad online definida se
-  // muestran TODAS las variantes (cada una con el stock virtual) para que nunca
-  // aparezcan agotadas por el stock real; si no, el comportamiento actual
-  // (oculta las variantes sin stock salvo elaborados sin control de inventario).
+  // Colores/variantes disponibles para la tienda. En modo virtual (bucket por
+  // color o del producto) se muestran TODAS las variantes con su cantidad online
+  // para que nunca aparezcan agotadas por el stock real; si no, el comportamiento
+  // actual (oculta las variantes sin stock salvo elaborados sin control).
   private displayColors(product: any): any[] {
-    const v = this.onlineStockValue(product);
-    const virtual = v != null;
+    const virtual =
+      this.hasVariantOnline(product) || this.onlineStockValue(product) != null;
     return (product.variants || [])
       .filter((x: any) => virtual || product.trackStock === false || x.stock > 0)
       .map((x: any) => ({
         variantId: x.id,
         name: x.color,
         size: x.size,
-        stock: virtual ? v : x.stock,
+        stock: virtual ? this.variantDisplayStock(product, x) : x.stock,
       }));
   }
 
@@ -1350,19 +1379,25 @@ export class EcommerceService {
         // Los "elaborados" (platos de un menú) no controlan stock: se pueden
         // pedir siempre y no se validan ni descuentan existencias.
         const tracksStock = variant.inventory.trackStock !== false;
-        // Bucket virtual de la tienda: si el producto tiene cantidad online
-        // definida, la tienda valida/descuenta ESA cantidad (a nivel producto) y
-        // NUNCA el stock real. Si es null, comportamiento actual (stock real).
-        const onlineStock: number | null =
+        // Bucket virtual de la tienda (precedencia): si la VARIANTE tiene cantidad
+        // online por color se usa ESA; si no, la del PRODUCTO; si tampoco, el
+        // stock real. Nunca se toca el stock real cuando hay bucket.
+        const variantOnline: number | null =
+          variant.onlineStock != null
+            ? Math.max(0, Math.floor(Number(variant.onlineStock)))
+            : null;
+        const productOnline: number | null =
           variant.inventory.onlineStock != null
             ? variant.inventory.onlineStock
             : null;
+        const onlineStock: number | null =
+          variantOnline != null ? variantOnline : productOnline;
 
         if (tracksStock) {
           if (onlineStock != null) {
             if (onlineStock < item.quantity) {
               throw new BadRequestException(
-                `Stock insuficiente para ${variant.inventory.name}. Quedan ${onlineStock}.`,
+                `Stock insuficiente para ${variant.inventory.name} (${variant.color}). Quedan ${onlineStock}.`,
               );
             }
           } else if (variant.stock < item.quantity) {
@@ -1388,7 +1423,19 @@ export class EcommerceService {
         // ella, el stock real de la variante (comportamiento actual). En pago en
         // línea el descuento ocurre al confirmar el pago (webhook).
         if (tracksStock && !isOnline) {
-          if (onlineStock != null) {
+          if (variantOnline != null) {
+            // Bucket por color: descuenta la cantidad online de ESTA variante.
+            const dec = await tx.inventoryVariant.updateMany({
+              where: { id: variant.id, onlineStock: { gte: item.quantity } },
+              data: { onlineStock: { decrement: item.quantity } },
+            });
+            if (dec.count === 0) {
+              throw new BadRequestException(
+                `Stock insuficiente para ${variant.inventory.name} (${variant.color}). Se agotó mientras comprabas.`,
+              );
+            }
+          } else if (productOnline != null) {
+            // Bucket del producto (número único compartido).
             const dec = await tx.inventory.updateMany({
               where: {
                 id: variant.inventoryId,

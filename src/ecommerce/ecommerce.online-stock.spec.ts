@@ -53,6 +53,49 @@ describe('EcommerceService · stock de la tienda (bucket virtual)', () => {
     expect(svc.onlineStockValue(product({ onlineStock: 7.9 }))).toBe(7);
     expect(svc.onlineStockValue(product({ onlineStock: -4 }))).toBe(0);
   });
+
+  // ---- Stock online POR COLOR (bucket por variante) ----
+  it('por color: cada variante muestra SU cantidad online', () => {
+    const p = product({
+      onlineStock: null,
+      variants: [
+        { id: 1, color: 'Rojo', size: 'M', stock: 0, onlineStock: 4 },
+        { id: 2, color: 'Azul', size: 'L', stock: 3, onlineStock: 9 },
+      ],
+    });
+    const colors = svc.displayColors(p);
+    expect(colors.map((c: any) => [c.name, c.stock])).toEqual([
+      ['Rojo', 4],
+      ['Azul', 9],
+    ]);
+    // El total del producto es la suma de los buckets por color.
+    expect(svc.displayStock(p)).toBe(13);
+  });
+
+  it('por color: una variante sin bucket cae a su stock real', () => {
+    const p = product({
+      onlineStock: null,
+      variants: [
+        { id: 1, color: 'Rojo', size: 'M', stock: 2, onlineStock: 7 },
+        { id: 2, color: 'Azul', size: 'L', stock: 3, onlineStock: null },
+      ],
+    });
+    const colors = svc.displayColors(p);
+    expect(colors.map((c: any) => [c.name, c.stock])).toEqual([
+      ['Rojo', 7],
+      ['Azul', 3],
+    ]);
+    expect(svc.displayStock(p)).toBe(10);
+  });
+
+  it('por color tiene prioridad sobre el bucket del producto', () => {
+    const p = product({
+      onlineStock: 50,
+      variants: [{ id: 1, color: 'Rojo', size: 'M', stock: 0, onlineStock: 2 }],
+    });
+    expect(svc.displayColors(p)[0].stock).toBe(2);
+    expect(svc.displayStock(p)).toBe(2);
+  });
 });
 
 describe('EcommerceService · descuento por pago en línea', () => {

@@ -39,6 +39,32 @@ describe('SalesService · restauración de stock (bucket de tienda online)', () 
     expect(stockIncrement).not.toHaveBeenCalled();
   });
 
+  it('pedido ecommerce con bucket POR COLOR: restaura el onlineStock de la variante', async () => {
+    const stockIncrement = jest.fn();
+    const variantUpdate = jest.fn().mockResolvedValue({});
+    const inventoryUpdate = jest.fn();
+    const tx = {
+      inventoryVariant: {
+        findUnique: jest.fn().mockResolvedValue({
+          onlineStock: 4,
+          inventory: { id: 799, onlineStock: null },
+        }),
+        update: variantUpdate,
+      },
+      inventory: { update: inventoryUpdate },
+    };
+    const svc = makeSvc(stockIncrement);
+
+    await svc.restoreItemStock(tx, 1226, 2, true);
+
+    expect(variantUpdate).toHaveBeenCalledWith({
+      where: { id: 1226 },
+      data: { onlineStock: { increment: 2 } },
+    });
+    expect(inventoryUpdate).not.toHaveBeenCalled();
+    expect(stockIncrement).not.toHaveBeenCalled();
+  });
+
   it('pedido ecommerce sin bucket (onlineStock null): restaura la variante real', async () => {
     const stockIncrement = jest.fn();
     const tx = {

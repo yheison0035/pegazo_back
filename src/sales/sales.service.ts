@@ -671,8 +671,20 @@ export class SalesService {
     if (isEcommerce) {
       const variant = await tx.inventoryVariant.findUnique({
         where: { id: variantId },
-        select: { inventory: { select: { id: true, onlineStock: true } } },
+        select: {
+          onlineStock: true,
+          inventory: { select: { id: true, onlineStock: true } },
+        },
       });
+      // Precedencia del bucket: color (variante) → producto. Se devuelve a ESE
+      // bucket que fue el que se descontó; nunca al stock real cuando hay bucket.
+      if (variant && variant.onlineStock != null) {
+        await tx.inventoryVariant.update({
+          where: { id: variantId },
+          data: { onlineStock: { increment: quantity } },
+        });
+        return;
+      }
       const inv = variant?.inventory;
       if (inv && inv.onlineStock != null) {
         await tx.inventory.update({

@@ -195,6 +195,10 @@ export class WompiController {
           quantity: true,
           variant: {
             select: {
+              id: true,
+              color: true,
+              // Bucket virtual POR COLOR (ver InventoryVariant.onlineStock).
+              onlineStock: true,
               inventory: {
                 select: {
                   id: true,
@@ -214,9 +218,21 @@ export class WompiController {
         if (!it.inventoryVariantId) continue;
         const inv = it.variant?.inventory;
         if (inv?.trackStock === false) continue;
-        // Con cantidad online definida se descuenta la cantidad online del
-        // PRODUCTO (bucket virtual), nunca el stock real; sin ella, el stock real
-        // de la variante (comportamiento actual).
+        // Precedencia del bucket virtual: color (variante) → producto → stock
+        // real. Nunca se toca el stock real cuando hay bucket.
+        if (it.variant?.onlineStock != null) {
+          const dec = await db.inventoryVariant.updateMany({
+            where: {
+              id: it.inventoryVariantId,
+              onlineStock: { gte: it.quantity },
+            },
+            data: { onlineStock: { decrement: it.quantity } },
+          });
+          if (dec.count === 0) {
+            sinStock.push(inv?.name || 'producto');
+          }
+          continue;
+        }
         if (inv?.onlineStock != null) {
           const dec = await db.inventory.updateMany({
             where: { id: inv.id, onlineStock: { gte: it.quantity } },
