@@ -107,11 +107,17 @@ export class CustomersService {
       };
     }
 
-    if (query.localId) {
+    // `localId` está sobrecargado: puede venir como ID de sede (selector global,
+    // numérico) o como texto para buscar por NOMBRE de la sede (filtro de
+    // columna). El ID numérico ya lo acota `customerLocalWhere` (where.localId);
+    // aquí SOLO se busca por nombre cuando NO es numérico. Antes se aplicaban
+    // AMBOS a la vez y, al elegir una sede, exigía que el nombre del local
+    // "contuviera" el id → devolvía vacío.
+    if (query.localId && !/^\d+$/.test(String(query.localId))) {
       where.local = {
         is: {
           name: {
-            contains: query.localId,
+            contains: String(query.localId),
             mode: 'insensitive',
           },
         },

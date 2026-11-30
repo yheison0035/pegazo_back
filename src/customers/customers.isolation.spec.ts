@@ -59,4 +59,32 @@ describe('CustomersService · aislamiento por local', () => {
     const where = prisma.customer.findMany.mock.calls[0][0].where;
     expect(where.localId).toBe(5);
   });
+
+  it('con ?localId NUMÉRICO (selector de sede) NO añade filtro por nombre de local', async () => {
+    // Regresión: al elegir una sede, el selector global manda el ID numérico.
+    // Antes se aplicaba además `local.name contains "<id>"` → ninguna sede se
+    // llama "5" → la lista salía vacía. Ahora el ID solo acota por localId.
+    const prisma: any = build();
+    const svc = await make(prisma);
+    await svc.findAllPaginated(
+      { companyId: 1, id: 1, role: 'SUPER_ADMIN' },
+      { all: 'true', localId: '5' },
+    );
+    const where = prisma.customer.findMany.mock.calls[0][0].where;
+    expect(where.localId).toBe(5);
+    expect(where.local).toBeUndefined();
+  });
+
+  it('con ?localId de TEXTO busca por nombre de la sede (filtro de columna)', async () => {
+    const prisma: any = build();
+    const svc = await make(prisma);
+    await svc.findAllPaginated(
+      { companyId: 1, id: 1, role: 'SUPER_ADMIN' },
+      { all: 'true', localId: 'Centro' },
+    );
+    const where = prisma.customer.findMany.mock.calls[0][0].where;
+    expect(where.local).toEqual({
+      is: { name: { contains: 'Centro', mode: 'insensitive' } },
+    });
+  });
 });
