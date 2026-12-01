@@ -844,6 +844,16 @@ export class InventoryService {
       };
     }
 
+    // Filtro "faltan fotos": productos SIN ninguna imagen. Lo usa el flujo de
+    // contenido (subir fotos/videos al Drive) para trabajar solo los pendientes.
+    if (
+      query.noImages === 'true' ||
+      query.noImages === true ||
+      query.noImages === '1'
+    ) {
+      where.images = { none: {} };
+    }
+
     // Filtro por CANTIDAD (stock TOTAL = suma de variantes activas). Como el
     // total no vive en una columna, se agrupa el stock por producto y se filtran
     // los IDs que cumplen. Soporta operadores: 5, =5, <=5, >=10, <3, >0.
