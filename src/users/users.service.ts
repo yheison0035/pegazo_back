@@ -532,6 +532,9 @@ export class UsersService {
             // El CRM las usa para mostrar (o no) el módulo de tienda online.
             websiteEnabled: true,
             domain: true,
+            // Si la empresa usa "Drive Contenido" (carpeta por producto para
+            // subir fotos/videos). El CRM muestra la columna solo si está.
+            driveParentFolderId: true,
             // Tema de diseño del panel elegido por el dueño.
             crmTheme: true,
             crmFont: true,
