@@ -22,6 +22,7 @@ import { generateSku } from '../../utils/sku.util';
 import { AuditService } from '@/audit/audit.service';
 import { PlanLimitsService } from '@/common/plan-limits.service';
 import { NotificationsService } from '@/notifications/notifications.service';
+import { DriveService } from '@/drive/drive.service';
 
 @Injectable()
 export class InventoryService {
@@ -32,6 +33,7 @@ export class InventoryService {
     private audit: AuditService,
     private planLimits: PlanLimitsService,
     private notifications: NotificationsService,
+    private drive?: DriveService,
   ) {}
 
   // Catálogo PÚBLICO (solo lectura) de un negocio por su slug — para la página
@@ -1317,7 +1319,50 @@ export class InventoryService {
       user,
     });
 
+    // Carpeta de Google Drive del producto (best-effort): si la empresa tiene
+    // carpeta padre configurada y el servicio de Drive está activo, se crea la
+    // carpeta "{id} - {nombre}" y se guarda su link en el producto. Si algo
+    // falla, NO se cae la creación del producto (solo se registra el aviso).
+    try {
+      await this.createDriveFolderFor(
+        result.data.id,
+        result.data.name,
+        user.companyId,
+      );
+    } catch {
+      /* ignorado a propósito: la carpeta es un extra, no bloquea el alta */
+    }
+
     return result;
+  }
+
+  // Crea (si aplica) la carpeta de Drive del producto y guarda el link. Se llama
+  // best-effort desde create(); devuelve el link o null si no aplica.
+  private async createDriveFolderFor(
+    productId: number,
+    productName: string,
+    companyId: number,
+  ): Promise<string | null> {
+    if (!this.drive?.isEnabled()) return null;
+
+    const company = await this.prisma.company.findUnique({
+      where: { id: companyId },
+      select: { driveParentFolderId: true },
+    });
+    const parentId = company?.driveParentFolderId;
+    if (!parentId) return null;
+
+    const folder = await this.drive.createFolder(
+      parentId,
+      `${productId} - ${productName}`,
+    );
+    if (!folder) return null;
+
+    await this.prisma.inventory.update({
+      where: { id: productId },
+      data: { driveFolderId: folder.id, driveFolderUrl: folder.url },
+    });
+    return folder.url;
   }
 
   // CARGA MASIVA desde Excel (el front parsea y mapea las columnas del cliente a

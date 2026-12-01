@@ -19,6 +19,7 @@ import { NotificationsModule } from './notifications/notifications.module';
 import { PlatformPaymentModule } from './platform-payment/platform-payment.module';
 import { PlatformAiModule } from './platform-ai/platform-ai.module';
 import { PlatformSettingsModule } from './platform-settings/platform-settings.module';
+import { DriveModule } from './drive/drive.module';
 import { SupportModule } from './support/support.module';
 import { AssetsModule } from './assets/assets.module';
 import { LedgerAccountsModule } from './ledger-accounts/ledger-accounts.module';
@@ -84,6 +85,7 @@ import { VersionModule } from './version/version.module';
     PlatformPlansModule,
     PlatformAiModule,
     PlatformSettingsModule,
+    DriveModule,
     AuthModule,
     BrandsModule,
     CategoriesModule,

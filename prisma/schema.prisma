@@ -385,6 +385,12 @@ model Company {
   domain         String? @unique
   slug           String? @unique
   websiteEnabled Boolean @default(false)
+
+  // Carpeta padre de Google Drive donde se crea automáticamente la carpeta de
+  // cada producto nuevo (subir fotos/videos). Null = la empresa no usa esta
+  // función. Hoy solo se configura para Europea TV Store; es genérico para
+  // ofrecerlo luego a otros clientes.
+  driveParentFolderId String?
   // Página pública /booking/:slug (citas o catálogo según el tipo). Se muestra
   // solo si la empresa tiene slug; super platform puede apagarla con este flag.
   publicPageEnabled Boolean @default(true)
