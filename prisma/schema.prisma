@@ -905,6 +905,10 @@ model Inventory {
   // (hoy: Europea TV Store). Null = el producto no tiene carpeta conectada.
   driveFolderId  String?
   driveFolderUrl String?
+  // ¿La carpeta de Drive del producto YA tiene fotos/videos subidos? La marca la
+  // IA de contenido (que sí ve el Drive) para que el CRM muestre en verde los
+  // que ya tienen material y no haga falta abrir la carpeta. Default: false.
+  driveHasFiles  Boolean @default(false)
 
   // Umbral de alerta de stock bajo (0 = sin alerta). Se compara contra el stock
   // total del producto (suma de variantes).

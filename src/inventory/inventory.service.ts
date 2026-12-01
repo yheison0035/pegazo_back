@@ -509,19 +509,28 @@ export class InventoryService {
     });
     const ownSet = new Set(own.map((o) => o.id));
 
+    // Solo se actualizan los campos presentes en cada item (así la IA de
+    // contenido puede marcar driveHasFiles sin borrar el link de la carpeta).
     const ops = list
       .filter((i) => ownSet.has(Number(i?.id)))
-      .map((i) =>
-        this.prisma.inventory.update({
-          where: { id: Number(i.id) },
-          data: {
-            driveFolderId: i.driveFolderId ? String(i.driveFolderId) : null,
-            driveFolderUrl: i.driveFolderUrl ? String(i.driveFolderUrl) : null,
-          },
-        }),
-      );
+      .map((i) => {
+        const data: Record<string, unknown> = {};
+        if ('driveFolderId' in i)
+          data.driveFolderId = i.driveFolderId ? String(i.driveFolderId) : null;
+        if ('driveFolderUrl' in i)
+          data.driveFolderUrl = i.driveFolderUrl
+            ? String(i.driveFolderUrl)
+            : null;
+        if ('driveHasFiles' in i) data.driveHasFiles = !!i.driveHasFiles;
+        return { id: Number(i.id), data };
+      })
+      .filter((u) => Object.keys(u.data).length > 0);
 
-    await this.prisma.$transaction(ops);
+    await this.prisma.$transaction(
+      ops.map((u) =>
+        this.prisma.inventory.update({ where: { id: u.id }, data: u.data }),
+      ),
+    );
     return { success: true, data: { updated: ops.length } };
   }
 
@@ -844,14 +853,15 @@ export class InventoryService {
       };
     }
 
-    // Filtro "faltan fotos": productos SIN ninguna imagen. Lo usa el flujo de
-    // contenido (subir fotos/videos al Drive) para trabajar solo los pendientes.
+    // Filtro "faltan fotos": productos cuya CARPETA DE DRIVE aún no tiene
+    // archivos (driveHasFiles=false). Lo usa el flujo de contenido para trabajar
+    // solo los pendientes de subir fotos/videos.
     if (
-      query.noImages === 'true' ||
-      query.noImages === true ||
-      query.noImages === '1'
+      query.noDriveFiles === 'true' ||
+      query.noDriveFiles === true ||
+      query.noDriveFiles === '1'
     ) {
-      where.images = { none: {} };
+      where.driveHasFiles = false;
     }
 
     // Filtro por CANTIDAD (stock TOTAL = suma de variantes activas). Como el

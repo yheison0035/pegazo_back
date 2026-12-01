@@ -54,6 +54,15 @@ describe('InventoryService.setDriveFolders', () => {
     expect(res).toEqual({ success: true, data: { updated: 1 } });
   });
 
+  it('marca solo driveHasFiles sin tocar el link de la carpeta', async () => {
+    const { svc, prisma } = build([86]);
+    await svc.setDriveFolders([{ id: 86, driveHasFiles: true }], admin);
+    expect(prisma.inventory.update).toHaveBeenCalledWith({
+      where: { id: 86 },
+      data: { driveHasFiles: true },
+    });
+  });
+
   it('rechaza si no es una lista', async () => {
     const { svc } = build();
     await expect(svc.setDriveFolders({}, admin)).rejects.toBeInstanceOf(
