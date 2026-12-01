@@ -156,6 +156,13 @@ export class InventoryController {
     return this.inventoryService.setOnlineStock(id, body, req.user);
   }
 
+  // Conecta (en lote) productos con su carpeta de Google Drive.
+  @Roles('SUPER_ADMIN', 'ADMIN')
+  @Patch('drive-folders')
+  setDriveFolders(@Body() body: any, @Req() req) {
+    return this.inventoryService.setDriveFolders(body, req.user);
+  }
+
   // Edición rápida (doble clic en la tabla): precio físico, precio online,
   // precio anterior, categoría y marca. Solo escribe los campos presentes.
   @Roles('SUPER_ADMIN', 'ADMIN', 'RECEPCIONISTA')

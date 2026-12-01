@@ -893,6 +893,13 @@ model Inventory {
   // tocar el inventario físico. Solo aplica si la empresa tiene tienda (dominio).
   onlineStock        Int?
 
+  // Carpeta de Google Drive del producto (para subir fotos/videos). Cada
+  // producto se conecta a su carpeta; el cliente abre el link y sube ahí, y la
+  // IA de contenido la procesa. Solo se usa en empresas que lo tengan montado
+  // (hoy: Europea TV Store). Null = el producto no tiene carpeta conectada.
+  driveFolderId  String?
+  driveFolderUrl String?
+
   // Umbral de alerta de stock bajo (0 = sin alerta). Se compara contra el stock
   // total del producto (suma de variantes).
   minStock Int @default(0)

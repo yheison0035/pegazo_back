@@ -486,6 +486,43 @@ export class InventoryService {
     return { success: true, data: updated };
   }
 
+  // Conecta (en lote) productos con su carpeta de Google Drive. Items:
+  // [{ id, driveFolderId?, driveFolderUrl? }]. Solo toca productos de la empresa
+  // del usuario. Se usa para enlazar el catálogo con las carpetas del Drive.
+  async setDriveFolders(items: any, user: any) {
+    if (!hasRole(user.role, [Role.SUPER_ADMIN, Role.ADMIN])) {
+      throw new ForbiddenException('No autorizado');
+    }
+    const list = Array.isArray(items) ? items : items?.items;
+    if (!Array.isArray(list)) {
+      throw new BadRequestException('Se esperaba una lista de productos.');
+    }
+
+    const ids = list
+      .map((i) => Number(i?.id))
+      .filter((n) => Number.isInteger(n));
+    const own = await this.prisma.inventory.findMany({
+      where: { id: { in: ids }, companyId: user.companyId },
+      select: { id: true },
+    });
+    const ownSet = new Set(own.map((o) => o.id));
+
+    const ops = list
+      .filter((i) => ownSet.has(Number(i?.id)))
+      .map((i) =>
+        this.prisma.inventory.update({
+          where: { id: Number(i.id) },
+          data: {
+            driveFolderId: i.driveFolderId ? String(i.driveFolderId) : null,
+            driveFolderUrl: i.driveFolderUrl ? String(i.driveFolderUrl) : null,
+          },
+        }),
+      );
+
+    await this.prisma.$transaction(ops);
+    return { success: true, data: { updated: ops.length } };
+  }
+
   // Devuelve el estado actual del stock online del producto (número del producto
   // + bucket por color de cada variante), para que la tabla del CRM se refresque.
   private async onlineStockResult(id: number) {
