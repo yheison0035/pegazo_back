@@ -1866,6 +1866,9 @@ export class EcommerceService {
     const deliveryMatch = /Entrega:\s*([^·]+)/.exec(sale.notes || '');
     const timeMatch = /Tiempo estimado:\s*([^·]+)/.exec(sale.notes || '');
     const customerName = `${ec?.firstName || ''} ${ec?.lastName || ''}`.trim();
+    // Nombre público de la tienda (va en el WhatsApp porque el número puede ser
+    // el central de Pegazo y el cliente debe saber de qué tienda es su pedido).
+    const storeName = company.mailFromName || company.name || 'tu tienda';
     // Pago en línea ya aprobado (el webhook lo marca PAGADA) vs contra entrega.
     const isPaidOnline = sale.paymentStatus === 'PAGADA';
     const items = (sale.items || []).map((it: any) => ({
@@ -1914,27 +1917,25 @@ export class EcommerceService {
         .catch(() => undefined);
     }
 
-    // ---- WHATSAPP (si la empresa tiene su WhatsApp Business configurado) ----
-    if (
-      this.whatsapp &&
-      company.whatsappToken &&
-      company.whatsappPhoneId &&
-      company.whatsappOrderTemplate &&
-      ec?.phone
-    ) {
+    // ---- WHATSAPP ----
+    // Usa el WhatsApp propio de la empresa si lo tiene; si no, el central de
+    // Pegazo (env). Así la confirmación se envía aunque el cliente no monte nada.
+    const wa = this.resolveWhatsapp(company);
+    if (this.whatsapp && wa && wa.orderTemplate && ec?.phone) {
       const itemsSummary = items
         .map((i: any) => `${i.quantity}x ${i.name}`)
         .join(', ')
         .slice(0, 400);
       await this.whatsapp.sendOrderTemplate({
-        token: company.whatsappToken,
-        phoneId: company.whatsappPhoneId,
-        template: company.whatsappOrderTemplate,
-        lang: company.whatsappLang || 'es',
+        token: wa.token,
+        phoneId: wa.phoneId,
+        template: wa.orderTemplate,
+        lang: wa.lang,
         to: ec.phone,
-        // Parámetros del cuerpo de la plantilla (ver guía): nombre, código,
-        // resumen de productos, total.
+        // Parámetros del cuerpo (ver guía): tienda, nombre, código, productos,
+        // total. La tienda va primero porque el número puede ser el de Pegazo.
         bodyParams: [
+          storeName,
           customerName || 'Hola',
           sale.code,
           itemsSummary || 'tu pedido',
@@ -1946,6 +1947,47 @@ export class EcommerceService {
         buttonUrlSuffix: token,
       });
     }
+  }
+
+  // Resuelve qué WhatsApp Business usar para enviar: el PROPIO de la empresa si
+  // está completo (su número/marca, prioridad), o el CENTRAL de Pegazo (env) como
+  // respaldo para todas las tiendas. Devuelve null si no hay ninguno configurado.
+  private resolveWhatsapp(company: any): {
+    source: 'company' | 'pegazo';
+    token: string;
+    phoneId: string;
+    orderTemplate: string | null;
+    confirmedTemplate: string | null;
+    lang: string;
+  } | null {
+    if (
+      company?.whatsappToken &&
+      company?.whatsappPhoneId &&
+      company?.whatsappOrderTemplate
+    ) {
+      return {
+        source: 'company',
+        token: company.whatsappToken,
+        phoneId: company.whatsappPhoneId,
+        orderTemplate: company.whatsappOrderTemplate,
+        confirmedTemplate: company.whatsappConfirmedTemplate || null,
+        lang: company.whatsappLang || 'es',
+      };
+    }
+    const token = process.env.WA_PEGAZO_TOKEN;
+    const phoneId = process.env.WA_PEGAZO_PHONE_ID;
+    const orderTemplate = process.env.WA_PEGAZO_ORDER_TEMPLATE;
+    if (token && phoneId && orderTemplate) {
+      return {
+        source: 'pegazo',
+        token,
+        phoneId,
+        orderTemplate,
+        confirmedTemplate: process.env.WA_PEGAZO_CONFIRMED_TEMPLATE || null,
+        lang: process.env.WA_PEGAZO_LANG || 'es',
+      };
+    }
+    return null;
   }
 
   // Acuse de confirmación: cuando el cliente CONFIRMA (por correo o WhatsApp),
@@ -1972,6 +2014,7 @@ export class EcommerceService {
 
     const ec = sale.ecommerceCustomer;
     const customerName = `${ec?.firstName || ''} ${ec?.lastName || ''}`.trim();
+    const storeName = company.mailFromName || company.name || 'tu tienda';
     const trackUrl = company.domain
       ? `https://${company.domain}/?pedido=${encodeURIComponent(sale.code)}`
       : null;
@@ -2007,21 +2050,18 @@ export class EcommerceService {
     }
 
     // ---- WHATSAPP (acuse) ----
-    if (
-      this.whatsapp &&
-      company.whatsappToken &&
-      company.whatsappPhoneId &&
-      company.whatsappConfirmedTemplate &&
-      ec?.phone
-    ) {
+    // Mismo criterio: WhatsApp propio de la empresa o, si no, el central de
+    // Pegazo. Solo si hay plantilla de acuse configurada en la fuente que aplique.
+    const wa = this.resolveWhatsapp(company);
+    if (this.whatsapp && wa && wa.confirmedTemplate && ec?.phone) {
       await this.whatsapp.sendOrderTemplate({
-        token: company.whatsappToken,
-        phoneId: company.whatsappPhoneId,
-        template: company.whatsappConfirmedTemplate,
-        lang: company.whatsappLang || 'es',
+        token: wa.token,
+        phoneId: wa.phoneId,
+        template: wa.confirmedTemplate,
+        lang: wa.lang,
         to: ec.phone,
-        // Parámetros del cuerpo: nombre y código del pedido.
-        bodyParams: [customerName || 'Hola', sale.code],
+        // Parámetros del cuerpo: tienda, nombre y código del pedido.
+        bodyParams: [storeName, customerName || 'Hola', sale.code],
       });
     }
   }
