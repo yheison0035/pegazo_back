@@ -168,10 +168,12 @@ export class EcommerceController {
     return this.ecommerceService.createOrder(dto, website, customerId);
   }
 
-  // El cliente confirma su pedido (contra entrega) desde el enlace del WhatsApp/
-  // correo. Público: el token es único y secreto.
+  // El cliente confirma su pedido desde el enlace del WhatsApp/correo. Público y
+  // SIN WebsiteGuard: el token (128 bits, único) se basta solo, y el enlace puede
+  // abrirse desde el dominio de la tienda o desde el dominio central de Pegazo
+  // (cuando la confirmación se envía por el WhatsApp central), que no está atado
+  // a una tienda concreta.
   @Public()
-  @UseGuards(WebsiteGuard)
   @Post('order/confirm')
   confirmOrder(@Body('token') token: string) {
     return this.ecommerceService.confirmOrderByToken(token);
