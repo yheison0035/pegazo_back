@@ -1160,12 +1160,20 @@ export class MailService {
     brandColor?: string | null;
     logo?: string | null;
     trackUrl?: string | null;
+    // Enlace para que el CLIENTE confirme el pedido (contra entrega). Si viene,
+    // el correo muestra un botón "Confirmar mi pedido" destacado.
+    confirmUrl?: string | null;
     replyTo?: string | null;
     supportEmail?: string | null;
     supportPhone?: string | null;
     order: {
       code: string;
-      items: { name: string; quantity: number; price: number }[];
+      items: {
+        name: string;
+        quantity: number;
+        price: number;
+        image?: string | null;
+      }[];
       subtotal?: number | null;
       shippingCost?: number | null;
       total: number;
@@ -1178,7 +1186,7 @@ export class MailService {
       amountToPay?: number | null;
     };
   }): Promise<{ ok: boolean; via: string }> {
-    const { to, companyName, smtp, trackUrl, order } = opts;
+    const { to, companyName, smtp, trackUrl, confirmUrl, order } = opts;
     const accent = this.safeColor(opts.brandColor) || '#111827';
     const money = (n) =>
       typeof n === 'number' ? `$${n.toLocaleString('es-CO')}` : '';
@@ -1189,6 +1197,13 @@ export class MailService {
       .map(
         (it, i) =>
           `<tr>
+            ${
+              it.image
+                ? `<td width="52" style="padding:9px 10px 9px 0;${i ? 'border-top:1px solid #f1f2f4;' : ''}">
+              <img src="${this.escapeHtml(it.image)}" alt="" width="44" height="44" style="width:44px;height:44px;border-radius:8px;border:1px solid #eef0f3;object-fit:contain;background:#fff;" />
+            </td>`
+                : ''
+            }
             <td style="padding:11px 0;color:#111827;font-size:14px;${i ? 'border-top:1px solid #f1f2f4;' : ''}">
               ${this.escapeHtml(it.name)}
               <span style="display:inline-block;margin-left:4px;color:#6b7280;font-size:12px;">× ${it.quantity}</span>
@@ -1263,6 +1278,12 @@ export class MailService {
           .join('')}
       </table>
 
+      ${
+        confirmUrl
+          ? `<p style="margin:18px 0 6px;font-size:14px;color:#111827;font-weight:600;">Confirma tu pedido para que lo preparemos:</p>
+             ${this.emailButton(confirmUrl, '✓ Confirmar mi pedido', accent)}`
+          : ''
+      }
       ${trackUrl ? this.emailButton(trackUrl, 'Ver mi pedido', accent) : ''}
     `;
 

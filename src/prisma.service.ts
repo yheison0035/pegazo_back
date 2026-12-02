@@ -12,6 +12,8 @@ export class PrismaService extends PrismaClient {
         customer: { password: true },
         company: {
           mailPassword: true,
+          // Token de WhatsApp Business de la empresa: secreto, nunca por defecto.
+          whatsappToken: true,
           // Secretos de la pasarela Wompi por empresa: nunca en respuestas por
           // defecto. La llave pública (wompiPublicKey) sí se expone a la tienda.
           wompiIntegritySecret: true,

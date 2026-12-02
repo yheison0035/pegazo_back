@@ -5,6 +5,8 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '@/prisma.service';
 import { MailService } from '@/mail/mail.service';
+import { WhatsappService } from '@/mail/whatsapp.service';
+import { randomBytes } from 'crypto';
 import { CreateEcommerceOrderDto } from './dto/create-ecommerce-order.dto';
 import { PaymentMethod } from '@prisma/client';
 import { WebsiteContext } from '@/modules/website/interfaces/website-context.interface';
@@ -37,6 +39,7 @@ export class EcommerceService {
     private readonly realtime?: RealtimeService,
     private readonly notifications?: NotificationsService,
     private readonly push?: PushService,
+    private readonly whatsapp?: WhatsappService,
   ) {}
 
   /**
@@ -1657,7 +1660,7 @@ export class EcommerceService {
     // le enviamos al cliente el correo de confirmación de una vez. (En pago en
     // línea el correo lo manda el webhook cuando el pago queda APROBADO.)
     if (!isOnlinePayment && result?.saleId) {
-      this.sendCodConfirmation(result.saleId, website.companyId).catch(() => {
+      this.sendCustomerConfirmation(result.saleId, website.companyId).catch(() => {
         /* el fallo de correo no debe afectar la creación del pedido */
       });
       // Contra entrega = pedido confirmado al instante: refresca el CRM en vivo
@@ -1728,7 +1731,13 @@ export class EcommerceService {
   }
 
   // Correo de confirmación para pedidos CONTRA ENTREGA (pago al recibir).
-  private async sendCodConfirmation(saleId: number, companyId: number) {
+  // Confirmación del pedido por el CLIENTE (contra entrega): fija el estado
+  // PENDIENTE_CONFIRMAR + un token, y le envía al cliente el detalle por CORREO
+  // (con fotos + botón "Confirmar pedido") y por WHATSAPP (si la empresa tiene su
+  // WhatsApp Business configurado). El enlace de confirmación lleva al cliente a
+  // confirmar sin tener que responder el WhatsApp. Reutilizable por el cron de
+  // reenvío. Nunca lanza.
+  async sendCustomerConfirmation(saleId: number, companyId: number) {
     const sale: any = await this.prisma.sale.findUnique({
       where: { id: saleId },
       select: {
@@ -1736,10 +1745,13 @@ export class EcommerceService {
         subtotal: true,
         totalAmount: true,
         notes: true,
+        confirmToken: true,
+        confirmStatus: true,
         shipment: { select: { carrier: true } },
         ecommerceCustomer: {
           select: {
             email: true,
+            phone: true,
             firstName: true,
             lastName: true,
             address: true,
@@ -1752,19 +1764,49 @@ export class EcommerceService {
           select: {
             quantity: true,
             price: true,
-            variant: { select: { inventory: { select: { name: true } } } },
+            variant: {
+              select: {
+                color: true,
+                inventory: {
+                  select: {
+                    name: true,
+                    images: {
+                      orderBy: { position: 'asc' },
+                      take: 1,
+                      select: { url: true },
+                    },
+                  },
+                },
+              },
+            },
           },
         },
       },
     });
-    const to = sale?.ecommerceCustomer?.email;
-    if (!to) return;
+    if (!sale) return;
 
     const company: any = await this.prisma.company.findUnique({
       where: { id: companyId },
-      omit: { mailPassword: false },
+      omit: { mailPassword: false, whatsappToken: false },
     });
     if (!company) return;
+
+    // Asegura un token para el enlace de confirmación y marca PENDIENTE (si aún
+    // no estaba definido). No pisa un pedido ya CONFIRMADO.
+    let token = sale.confirmToken;
+    if (!token) {
+      token = randomBytes(16).toString('hex');
+      await this.prisma.sale.update({
+        where: { id: saleId },
+        data: {
+          confirmToken: token,
+          confirmStatus: sale.confirmStatus ?? 'PENDIENTE_CONFIRMAR',
+        },
+      });
+    }
+    const confirmUrl = company.domain
+      ? `https://${company.domain}/pedido/confirmar?t=${token}`
+      : null;
 
     const smtp = company.mailHost
       ? {
@@ -1786,40 +1828,165 @@ export class EcommerceService {
       .join(', ');
     const deliveryMatch = /Entrega:\s*([^·]+)/.exec(sale.notes || '');
     const timeMatch = /Tiempo estimado:\s*([^·]+)/.exec(sale.notes || '');
+    const customerName = `${ec?.firstName || ''} ${ec?.lastName || ''}`.trim();
+    const items = (sale.items || []).map((it: any) => ({
+      name: it.variant?.inventory?.name || 'Producto',
+      quantity: it.quantity,
+      price: Number(it.price) || 0,
+      image: it.variant?.inventory?.images?.[0]?.url || null,
+    }));
+    // Foto de cabecera para el WhatsApp: la del primer producto (las plantillas
+    // de Meta solo admiten UNA imagen en la cabecera).
+    const headerImage = items.find((i: any) => i.image)?.image || null;
 
-    await this.mail
-      .sendOrderConfirmation({
-        to,
-        companyName: company.mailFromName || company.name || 'Tienda',
-        smtp,
-        brandColor: company.primaryColor,
-        logo: company.logo || null,
-        trackUrl: company.domain
-          ? `https://${company.domain}/?pedido=${encodeURIComponent(sale.code)}`
-          : null,
-        replyTo: company.email || company.mailFromEmail || null,
-        supportEmail: company.email || company.mailFromEmail || null,
-        supportPhone: company.phone || null,
-        order: {
-          code: sale.code,
-          items: (sale.items || []).map((it: any) => ({
-            name: it.variant?.inventory?.name || 'Producto',
-            quantity: it.quantity,
-            price: Number(it.price) || 0,
-          })),
-          subtotal,
-          shippingCost,
-          total,
-          address: address || null,
-          customerName: `${ec?.firstName || ''} ${ec?.lastName || ''}`.trim(),
-          paymentLabel: 'Contra entrega',
-          deliveryLabel: deliveryMatch ? deliveryMatch[1].trim() : null,
-          carrier: sale.shipment?.carrier || null,
-          estimatedTime: timeMatch ? timeMatch[1].trim() : null,
-          // En contra entrega el cliente paga el total al recibir.
-          amountToPay: total,
+    // ---- CORREO (siempre que haya email) ----
+    if (ec?.email) {
+      await this.mail
+        .sendOrderConfirmation({
+          to: ec.email,
+          companyName: company.mailFromName || company.name || 'Tienda',
+          smtp,
+          brandColor: company.primaryColor,
+          logo: company.logo || null,
+          trackUrl: company.domain
+            ? `https://${company.domain}/?pedido=${encodeURIComponent(sale.code)}`
+            : null,
+          confirmUrl,
+          replyTo: company.email || company.mailFromEmail || null,
+          supportEmail: company.email || company.mailFromEmail || null,
+          supportPhone: company.phone || null,
+          order: {
+            code: sale.code,
+            items,
+            subtotal,
+            shippingCost,
+            total,
+            address: address || null,
+            customerName,
+            paymentLabel: 'Contra entrega',
+            deliveryLabel: deliveryMatch ? deliveryMatch[1].trim() : null,
+            carrier: sale.shipment?.carrier || null,
+            estimatedTime: timeMatch ? timeMatch[1].trim() : null,
+            // En contra entrega el cliente paga el total al recibir.
+            amountToPay: total,
+          },
+        })
+        .catch(() => undefined);
+    }
+
+    // ---- WHATSAPP (si la empresa tiene su WhatsApp Business configurado) ----
+    if (
+      this.whatsapp &&
+      company.whatsappToken &&
+      company.whatsappPhoneId &&
+      company.whatsappOrderTemplate &&
+      ec?.phone
+    ) {
+      const itemsSummary = items
+        .map((i: any) => `${i.quantity}x ${i.name}`)
+        .join(', ')
+        .slice(0, 400);
+      await this.whatsapp.sendOrderTemplate({
+        token: company.whatsappToken,
+        phoneId: company.whatsappPhoneId,
+        template: company.whatsappOrderTemplate,
+        lang: company.whatsappLang || 'es',
+        to: ec.phone,
+        // Parámetros del cuerpo de la plantilla (ver guía): nombre, código,
+        // resumen de productos, total.
+        bodyParams: [
+          customerName || 'Hola',
+          sale.code,
+          itemsSummary || 'tu pedido',
+          this.formatCop(total),
+        ],
+        headerImageUrl: headerImage,
+        // Sufijo del botón URL dinámico = el token (la plantilla define la base
+        // https://<dominio>/pedido/confirmar?t=).
+        buttonUrlSuffix: token,
+      });
+    }
+  }
+
+  // El CLIENTE confirma su pedido tocando el enlace (WhatsApp/correo). Marca el
+  // pedido CONFIRMADO y lo habilita para envío (confirmedAt). Público (el token
+  // es único y secreto). Idempotente.
+  async confirmOrderByToken(token: string) {
+    const t = String(token || '').trim();
+    if (!t) throw new BadRequestException('Falta el código de confirmación.');
+
+    const sale = await this.prisma.sale.findUnique({
+      where: { confirmToken: t },
+      select: {
+        id: true,
+        code: true,
+        confirmStatus: true,
+        local: { select: { companyId: true } },
+      },
+    });
+    if (!sale) throw new NotFoundException('No encontramos ese pedido.');
+
+    const already = sale.confirmStatus === 'CONFIRMADO';
+    if (!already) {
+      const now = new Date();
+      await this.prisma.sale.update({
+        where: { id: sale.id },
+        data: {
+          confirmStatus: 'CONFIRMADO',
+          confirmedByCustomerAt: now,
+          confirmedAt: now,
         },
-      })
-      .catch(() => undefined);
+      });
+      this.realtime?.emit(sale.local.companyId, 'orders', 'update');
+    }
+
+    return { success: true, code: sale.code, alreadyConfirmed: already };
+  }
+
+  // Reenvía la confirmación a los pedidos de contra entrega que el cliente aún no
+  // confirmó, pasado un tiempo. Lo llama el cron (OrderConfirmReminderService).
+  async resendPendingConfirmations(opts?: {
+    minAgeMinutes?: number;
+    minGapMinutes?: number;
+    maxReminders?: number;
+  }) {
+    const minAge = opts?.minAgeMinutes ?? 15;
+    const minGap = opts?.minGapMinutes ?? 30;
+    const maxReminders = opts?.maxReminders ?? 2;
+
+    const now = Date.now();
+    const olderThan = new Date(now - minAge * 60_000);
+    const gapBefore = new Date(now - minGap * 60_000);
+
+    const pending = await this.prisma.sale.findMany({
+      where: {
+        source: 'ECOMMERCE',
+        confirmStatus: 'PENDIENTE_CONFIRMAR',
+        createdAt: { lte: olderThan },
+        confirmRemindersSent: { lt: maxReminders },
+        OR: [
+          { lastConfirmReminderAt: null },
+          { lastConfirmReminderAt: { lte: gapBefore } },
+        ],
+      },
+      select: { id: true, local: { select: { companyId: true } } },
+      take: 50,
+    });
+
+    for (const s of pending) {
+      try {
+        await this.sendCustomerConfirmation(s.id, s.local.companyId);
+        await this.prisma.sale.update({
+          where: { id: s.id },
+          data: {
+            confirmRemindersSent: { increment: 1 },
+            lastConfirmReminderAt: new Date(),
+          },
+        });
+      } catch {
+        /* un fallo de reenvío no debe frenar los demás */
+      }
+    }
+    return pending.length;
   }
 }

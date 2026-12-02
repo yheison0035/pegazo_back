@@ -168,6 +168,15 @@ export class EcommerceController {
     return this.ecommerceService.createOrder(dto, website, customerId);
   }
 
+  // El cliente confirma su pedido (contra entrega) desde el enlace del WhatsApp/
+  // correo. Público: el token es único y secreto.
+  @Public()
+  @UseGuards(WebsiteGuard)
+  @Post('order/confirm')
+  confirmOrder(@Body('token') token: string) {
+    return this.ecommerceService.confirmOrderByToken(token);
+  }
+
   // ---- Cuenta del cliente de la tienda online ----
 
   @Public()

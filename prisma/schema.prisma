@@ -125,6 +125,14 @@ enum ExpenseType {
   OTROS
 }
 
+// Confirmación del pedido POR EL CLIENTE (tienda online, contra entrega): al
+// comprar se le envía WhatsApp/correo con el detalle y un enlace para confirmar.
+// PENDIENTE_CONFIRMAR hasta que toque el enlace → CONFIRMADO. Null = no aplica.
+enum OrderConfirmStatus {
+  PENDIENTE_CONFIRMAR
+  CONFIRMADO
+}
+
 enum OrderSource {
   CRM
   ECOMMERCE
@@ -456,6 +464,15 @@ model Company {
   mailPassword  String?
   mailFromName  String?
   mailFromEmail String?
+
+  // WhatsApp Business PROPIO de la empresa (Cloud API de Meta) para confirmar
+  // pedidos de la tienda online con su marca/numero. Si no esta configurado, el
+  // pedido se confirma solo por correo. whatsappToken se omite globalmente en
+  // las respuestas (igual que mailPassword) via prisma.service.ts.
+  whatsappToken         String?
+  whatsappPhoneId       String?
+  whatsappOrderTemplate String?
+  whatsappLang          String? @default("es")
 
   //////////////////////////////////////////////////
 
@@ -1741,6 +1758,16 @@ model Sale {
   // WhatsApp el pedido y la dirección antes de empacar/despachar. El cliente NO
   // ve este estado. Hasta que no esté confirmado, no se puede avanzar el envío.
   confirmedAt DateTime?
+
+  // Confirmación POR EL CLIENTE (tienda online, contra entrega). Al crear el
+  // pedido se le manda WhatsApp/correo con un enlace; al tocarlo queda CONFIRMADO
+  // (y se marca confirmedAt para habilitar el envío). confirmToken alimenta ese
+  // enlace. Si no confirma en X minutos, un cron reenvía el mensaje.
+  confirmStatus         OrderConfirmStatus?
+  confirmToken          String?             @unique
+  confirmedByCustomerAt DateTime?
+  confirmRemindersSent  Int                 @default(0)
+  lastConfirmReminderAt DateTime?
 
   wompiTransactionId String?
   wompiReference     String?

@@ -70,4 +70,87 @@ export class WhatsappService {
       this.logger.error(`Fallo al enviar WhatsApp: ${e}`);
     }
   }
+
+  // Envía la plantilla de CONFIRMACIÓN DE PEDIDO con la config propia de la
+  // empresa (su token/phoneId/plantilla). Soporta cabecera con imagen (foto del
+  // producto), cuerpo con parámetros (nombre, código, resumen, total) y un botón
+  // URL dinámico (se le pasa el token del enlace de confirmación).
+  // Devuelve true si Meta aceptó el envío. Nunca lanza.
+  async sendOrderTemplate(cfg: {
+    token: string;
+    phoneId: string;
+    template: string;
+    lang?: string;
+    to: string;
+    bodyParams?: string[];
+    headerImageUrl?: string | null;
+    buttonUrlSuffix?: string | null;
+  }): Promise<boolean> {
+    const { token, phoneId, template } = cfg;
+    if (!token || !phoneId || !template || !cfg.to) return false;
+
+    const digits = String(cfg.to).replace(/\D/g, '');
+    const to = digits.length === 10 ? `57${digits}` : digits;
+
+    const components: any[] = [];
+    if (cfg.headerImageUrl) {
+      components.push({
+        type: 'header',
+        parameters: [
+          { type: 'image', image: { link: cfg.headerImageUrl } },
+        ],
+      });
+    }
+    if (cfg.bodyParams && cfg.bodyParams.length) {
+      components.push({
+        type: 'body',
+        parameters: cfg.bodyParams.map((t) => ({
+          type: 'text',
+          text: String(t ?? ''),
+        })),
+      });
+    }
+    if (cfg.buttonUrlSuffix) {
+      components.push({
+        type: 'button',
+        sub_type: 'url',
+        index: '0',
+        parameters: [{ type: 'text', text: String(cfg.buttonUrlSuffix) }],
+      });
+    }
+
+    const body = {
+      messaging_product: 'whatsapp',
+      to,
+      type: 'template',
+      template: {
+        name: template,
+        language: { code: cfg.lang || 'es' },
+        ...(components.length ? { components } : {}),
+      },
+    };
+
+    try {
+      const res = await fetch(
+        `https://graph.facebook.com/v20.0/${phoneId}/messages`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(body),
+        },
+      );
+      if (!res.ok) {
+        const txt = await res.text().catch(() => '');
+        this.logger.error(`Error WhatsApp pedido ${res.status}: ${txt}`);
+        return false;
+      }
+      return true;
+    } catch (e) {
+      this.logger.error(`Fallo al enviar WhatsApp pedido: ${e}`);
+      return false;
+    }
+  }
 }
