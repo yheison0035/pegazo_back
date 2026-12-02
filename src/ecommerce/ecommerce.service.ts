@@ -1745,6 +1745,7 @@ export class EcommerceService {
         subtotal: true,
         totalAmount: true,
         notes: true,
+        paymentStatus: true,
         confirmToken: true,
         confirmStatus: true,
         shipment: { select: { carrier: true } },
@@ -1829,6 +1830,8 @@ export class EcommerceService {
     const deliveryMatch = /Entrega:\s*([^·]+)/.exec(sale.notes || '');
     const timeMatch = /Tiempo estimado:\s*([^·]+)/.exec(sale.notes || '');
     const customerName = `${ec?.firstName || ''} ${ec?.lastName || ''}`.trim();
+    // Pago en línea ya aprobado (el webhook lo marca PAGADA) vs contra entrega.
+    const isPaidOnline = sale.paymentStatus === 'PAGADA';
     const items = (sale.items || []).map((it: any) => ({
       name: it.variant?.inventory?.name || 'Producto',
       quantity: it.quantity,
@@ -1863,12 +1866,13 @@ export class EcommerceService {
             total,
             address: address || null,
             customerName,
-            paymentLabel: 'Contra entrega',
+            // Pago en línea ya pagado vs contra entrega (paga al recibir).
+            paymentLabel: isPaidOnline ? 'Pago en línea' : 'Contra entrega',
             deliveryLabel: deliveryMatch ? deliveryMatch[1].trim() : null,
             carrier: sale.shipment?.carrier || null,
             estimatedTime: timeMatch ? timeMatch[1].trim() : null,
-            // En contra entrega el cliente paga el total al recibir.
-            amountToPay: total,
+            // Solo contra entrega muestra "pagas al recibir".
+            amountToPay: isPaidOnline ? null : total,
           },
         })
         .catch(() => undefined);

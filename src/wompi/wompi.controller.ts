@@ -12,6 +12,7 @@ import { WompiService } from './wompi.service';
 import { CreateSignatureDto } from './dto/create-signature.dto';
 import { PrismaService } from '@/prisma.service';
 import { MailService } from '@/mail/mail.service';
+import { EcommerceService } from '@/ecommerce/ecommerce.service';
 import { RealtimeService } from '@/realtime/realtime.service';
 import { NotificationsService } from '@/notifications/notifications.service';
 import { PushService } from '@/push/push.service';
@@ -28,6 +29,7 @@ export class WompiController {
     private readonly realtime: RealtimeService,
     private readonly notifications: NotificationsService,
     private readonly push: PushService,
+    private readonly ecommerce: EcommerceService,
   ) {}
 
   // Firma de integridad para el checkout de la TIENDA. Usa el secreto de la
@@ -337,97 +339,13 @@ export class WompiController {
     });
   }
 
-  // Envía al cliente el correo de CONFIRMACIÓN de compra con TODOS los datos.
+  // Pago aprobado: dispara el flujo de confirmación del pedido (estado
+  // PENDIENTE_CONFIRMAR + token, correo con fotos + botón confirmar y WhatsApp si
+  // la empresa lo tiene). Mismo flujo que contra entrega, pero tras el pago.
   private async sendPaymentConfirmation(saleId: number, companyId: number) {
-    const sale: any = await this.prisma.sale.findUnique({
-      where: { id: saleId },
-      select: {
-        code: true,
-        subtotal: true,
-        totalAmount: true,
-        notes: true,
-        shipment: { select: { carrier: true } },
-        ecommerceCustomer: {
-          select: {
-            email: true,
-            firstName: true,
-            lastName: true,
-            address: true,
-            neighborhood: true,
-            city: true,
-            department: true,
-          },
-        },
-        items: {
-          select: {
-            quantity: true,
-            price: true,
-            variant: { select: { inventory: { select: { name: true } } } },
-          },
-        },
-      },
-    });
-    const to = sale?.ecommerceCustomer?.email;
-    if (!to) return;
-
-    const company: any = await this.prisma.company.findUnique({
-      where: { id: companyId },
-      omit: { mailPassword: false },
-    });
-    if (!company) return;
-
-    const smtp = company.mailHost
-      ? {
-          host: company.mailHost,
-          port: company.mailPort,
-          user: company.mailUser,
-          pass: company.mailPassword,
-          fromEmail: company.mailFromEmail,
-          fromName: company.mailFromName || company.name,
-        }
-      : undefined;
-
-    const subtotal = sale.subtotal != null ? Number(sale.subtotal) : null;
-    const total = Number(sale.totalAmount) || 0;
-    const shippingCost = subtotal != null ? Math.max(total - subtotal, 0) : null;
-    const ec = sale.ecommerceCustomer;
-    const address = [ec?.address, ec?.neighborhood, ec?.city, ec?.department]
-      .filter(Boolean)
-      .join(', ');
-    const deliveryMatch = /Entrega:\s*([^·]+)/.exec(sale.notes || '');
-    const timeMatch = /Tiempo estimado:\s*([^·]+)/.exec(sale.notes || '');
-
-    await this.mail.sendOrderConfirmation({
-      to,
-      companyName: company.mailFromName || company.name || 'Tienda',
-      smtp,
-      brandColor: company.primaryColor,
-      logo: company.logo || null,
-      trackUrl: company.domain
-        ? `https://${company.domain}/?pedido=${encodeURIComponent(sale.code)}`
-        : null,
-      // Reply-to = correo del negocio (las respuestas del cliente le llegan a él).
-      replyTo: company.email || company.mailFromEmail || null,
-      supportEmail: company.email || company.mailFromEmail || null,
-      supportPhone: company.phone || null,
-      order: {
-        code: sale.code,
-        items: (sale.items || []).map((it: any) => ({
-          name: it.variant?.inventory?.name || 'Producto',
-          quantity: it.quantity,
-          price: Number(it.price) || 0,
-        })),
-        subtotal,
-        shippingCost,
-        total,
-        address: address || null,
-        customerName: `${ec?.firstName || ''} ${ec?.lastName || ''}`.trim(),
-        paymentLabel: 'Pago en línea',
-        deliveryLabel: deliveryMatch ? deliveryMatch[1].trim() : null,
-        carrier: sale.shipment?.carrier || null,
-        estimatedTime: timeMatch ? timeMatch[1].trim() : null,
-      },
-    });
+    await this.ecommerce
+      .sendCustomerConfirmation(saleId, companyId)
+      .catch(() => undefined);
   }
 
   // Confirma un pago de suscripción y activa el plan de la empresa. Idempotente:

@@ -36,5 +36,6 @@ import { WebsiteModule } from '@/modules/website/website.module';
     WhatsappService,
     PrismaService,
   ],
+  exports: [EcommerceService],
 })
 export class EcommerceModule {}
