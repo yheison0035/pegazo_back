@@ -161,6 +161,19 @@ export class CompanySettingsController {
     return this.service.updateWompiConfig(req.user, dto);
   }
 
+  // WhatsApp Business de la empresa para confirmar pedidos de la tienda online.
+  @Roles('SUPER_ADMIN')
+  @Get('whatsapp-orders')
+  getWhatsappOrders(@Req() req) {
+    return this.service.getWhatsappConfig(req.user);
+  }
+
+  @Roles('SUPER_ADMIN')
+  @Patch('whatsapp-orders')
+  updateWhatsappOrders(@Body() dto: any, @Req() req) {
+    return this.service.updateWhatsappConfig(req.user, dto);
+  }
+
   @Roles('SUPER_ADMIN')
   @Patch('cash-policy')
   updateCashPolicy(@Body('requireCashOpen') requireCashOpen: boolean, @Req() req) {

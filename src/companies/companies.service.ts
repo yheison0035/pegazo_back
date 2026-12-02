@@ -542,6 +542,65 @@ export class CompaniesService {
     return this.getWompiConfig(user);
   }
 
+  // ---- WhatsApp Business de la empresa (confirmación de pedidos) ----
+  async getWhatsappConfig(user: any) {
+    const c: any = await this.prisma.company.findUnique({
+      where: { id: user.companyId },
+      omit: { whatsappToken: false },
+    });
+    return {
+      success: true,
+      data: {
+        whatsappPhoneId: c?.whatsappPhoneId || '',
+        whatsappOrderTemplate: c?.whatsappOrderTemplate || '',
+        whatsappLang: c?.whatsappLang || 'es',
+        hasToken: !!c?.whatsappToken,
+        // Confirma por WhatsApp si están los 3: token + phoneId + plantilla.
+        whatsappEnabled: !!(
+          c?.whatsappToken &&
+          c?.whatsappPhoneId &&
+          c?.whatsappOrderTemplate
+        ),
+        // La URL exacta que debe llevar el botón de la plantilla en Meta.
+        confirmUrlBase: c?.domain
+          ? `https://${c.domain}/pedido/confirmar?t={{1}}`
+          : null,
+      },
+    };
+  }
+
+  async updateWhatsappConfig(
+    user: any,
+    dto: {
+      whatsappPhoneId?: string | null;
+      whatsappOrderTemplate?: string | null;
+      whatsappLang?: string | null;
+      whatsappToken?: string;
+    },
+  ) {
+    const data: any = {};
+    if (dto.whatsappPhoneId !== undefined) {
+      data.whatsappPhoneId = dto.whatsappPhoneId?.trim() || null;
+    }
+    if (dto.whatsappOrderTemplate !== undefined) {
+      data.whatsappOrderTemplate = dto.whatsappOrderTemplate?.trim() || null;
+    }
+    if (dto.whatsappLang !== undefined) {
+      data.whatsappLang = dto.whatsappLang?.trim() || 'es';
+    }
+    // El token solo se cambia si mandan uno nuevo (no vacío): así se puede editar
+    // el resto sin volver a pegar el token cada vez.
+    if (dto.whatsappToken && dto.whatsappToken.trim()) {
+      data.whatsappToken = dto.whatsappToken.trim();
+    }
+
+    await this.prisma.company.update({
+      where: { id: user.companyId },
+      data,
+    });
+    return this.getWhatsappConfig(user);
+  }
+
   // Envía un correo de prueba con el SMTP guardado de la empresa al destinatario.
   async sendMailTest(user: any, to: string) {
     const c: any = await this.prisma.company.findUnique({
