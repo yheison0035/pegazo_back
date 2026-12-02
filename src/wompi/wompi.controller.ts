@@ -293,6 +293,12 @@ export class WompiController {
           code: true,
           totalAmount: true,
           ecommerceCustomer: { select: { firstName: true, lastName: true } },
+          items: {
+            select: {
+              quantity: true,
+              variant: { select: { inventory: { select: { name: true } } } },
+            },
+          },
         },
       });
       if (!sale) return;
@@ -303,7 +309,18 @@ export class WompiController {
         sale.ecommerceCustomer?.lastName ?? ''
       }`.trim();
       const who = name ? ` de ${name}` : '';
-      const body = `Pedido ${sale.code}${who} por ${amount} (pago en línea).`;
+      // Productos del pedido (para que el aviso diga QUÉ compraron).
+      let productsLine = '';
+      const parts = (sale.items || []).map(
+        (it: any) =>
+          `${it.quantity || 1}x ${it.variant?.inventory?.name || 'Producto'}`,
+      );
+      if (parts.length) {
+        let s = parts.join(' · ');
+        if (s.length > 120) s = s.slice(0, 117).trimEnd() + '…';
+        productsLine = `\n🛍 ${s}`;
+      }
+      const body = `Pedido ${sale.code}${who} por ${amount} (pago en línea).${productsLine}`;
       await this.notifications
         .createForRoles(companyId, ['SUPER_ADMIN', 'ADMIN'], {
           type: 'NEW_ORDER',

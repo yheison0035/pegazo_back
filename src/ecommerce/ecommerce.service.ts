@@ -1674,6 +1674,7 @@ export class EcommerceService {
           dto.customer?.lastName ?? ''
         }`.trim(),
         online: false,
+        saleId: result.saleId,
       });
     }
 
@@ -1687,6 +1688,20 @@ export class EcommerceService {
 
   // Avisa al negocio (campana in-app + push al dispositivo) que entró un pedido
   // nuevo. Nunca lanza: un fallo de aviso no debe afectar la venta.
+  // Resumen corto de productos para los avisos ("2x Taladro · 1x Pulidora"),
+  // acotado para no desbordar la notificación/push.
+  private itemsSummary(
+    items: { name?: string; quantity?: number }[] | undefined,
+  ): string {
+    if (!items || !items.length) return '';
+    const parts = items.map(
+      (i) => `${i.quantity || 1}x ${i.name || 'Producto'}`,
+    );
+    let s = parts.join(' · ');
+    if (s.length > 120) s = s.slice(0, 117).trimEnd() + '…';
+    return s;
+  }
+
   private async notifyNewOrder(
     companyId: number,
     info: {
@@ -1694,6 +1709,7 @@ export class EcommerceService {
       total: number;
       customerName?: string;
       online: boolean;
+      saleId?: number;
     },
   ) {
     try {
@@ -1703,7 +1719,27 @@ export class EcommerceService {
         ? ` de ${info.customerName.trim()}`
         : '';
       const channel = info.online ? 'pago en línea' : 'contra entrega';
-      const body = `Pedido ${info.orderCode}${who} por ${amount} (${channel}).`;
+
+      // Productos del pedido (para que el aviso diga QUÉ compraron).
+      let productsLine = '';
+      if (info.saleId) {
+        const its = await this.prisma.saleItem.findMany({
+          where: { saleId: info.saleId },
+          select: {
+            quantity: true,
+            variant: { select: { inventory: { select: { name: true } } } },
+          },
+        });
+        const summary = this.itemsSummary(
+          its.map((it: any) => ({
+            name: it.variant?.inventory?.name,
+            quantity: it.quantity,
+          })),
+        );
+        if (summary) productsLine = `\n🛍 ${summary}`;
+      }
+
+      const body = `Pedido ${info.orderCode}${who} por ${amount} (${channel}).${productsLine}`;
       await this.notifications
         ?.createForRoles(companyId, ORDER_NOTIFY_ROLES, {
           type: 'NEW_ORDER',
