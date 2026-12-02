@@ -472,6 +472,9 @@ model Company {
   whatsappToken         String?
   whatsappPhoneId       String?
   whatsappOrderTemplate String?
+  // Plantilla OPCIONAL de "acuse": cuando el cliente confirma su pedido, se le
+  // avisa por WhatsApp que ya quedó confirmado (para que no lo confirme 2 veces).
+  whatsappConfirmedTemplate String?
   whatsappLang          String? @default("es")
 
   //////////////////////////////////////////////////

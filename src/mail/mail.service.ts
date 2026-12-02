@@ -1330,6 +1330,78 @@ export class MailService {
     return { ok: true, via: usingOwn ? 'smtp-empresa' : 'smtp-global' };
   }
 
+  // Acuse: cuando el cliente CONFIRMA su pedido, se le avisa que ya quedó
+  // confirmado (para que no lo confirme de nuevo por el otro canal).
+  async sendOrderConfirmedAck(opts: {
+    to: string;
+    companyName: string;
+    smtp?: SmtpConfig;
+    brandColor?: string | null;
+    logo?: string | null;
+    customerName?: string | null;
+    orderCode: string;
+    trackUrl?: string | null;
+    replyTo?: string | null;
+    supportEmail?: string | null;
+    supportPhone?: string | null;
+  }): Promise<{ ok: boolean; via: string }> {
+    const { to, companyName, smtp } = opts;
+    const accent = this.safeColor(opts.brandColor) || '#111827';
+    const firstName = (opts.customerName || '').trim().split(/\s+/)[0] || '';
+    const subject = `Pedido ${opts.orderCode} confirmado ✅`;
+
+    const body = `
+      <p style="margin:0 0 6px;font-size:16px;color:#111827;font-weight:700;">¡Listo${
+        firstName ? ' ' + this.escapeHtml(firstName) : ''
+      }! Tu pedido quedó confirmado ✅</p>
+      <p style="margin:0 0 18px;font-size:14px;color:#6b7280;line-height:1.6;">
+        Recibimos tu confirmación del pedido <b>${this.escapeHtml(
+          opts.orderCode,
+        )}</b>. <b>No necesitas hacer nada más</b> (si te llegó también por
+        WhatsApp, puedes ignorarlo). Lo estamos preparando y te contactaremos
+        para coordinar la entrega.
+      </p>
+      ${opts.trackUrl ? this.emailButton(opts.trackUrl, 'Ver mi pedido', accent) : ''}
+    `;
+
+    const html = this.emailShell({
+      accent,
+      companyName,
+      logo: opts.logo,
+      preheader: `Tu pedido ${opts.orderCode} quedó confirmado`,
+      title: '¡Pedido confirmado!',
+      subtitle: 'Gracias por confirmar',
+      badge: `Pedido ${opts.orderCode}`,
+      body,
+      supportEmail: opts.supportEmail,
+      supportPhone: opts.supportPhone,
+    });
+
+    const replyTo = opts.replyTo || undefined;
+    if (!smtp?.host && this.resendEnabled()) {
+      await this.sendViaResend({ to, subject, html, fromName: companyName, replyTo });
+      return { ok: true, via: 'resend' };
+    }
+    if (!smtp?.host && this.brevoEnabled()) {
+      await this.sendViaBrevo({ to, subject, html, fromName: companyName, replyTo });
+      return { ok: true, via: 'brevo' };
+    }
+    const resolved = this.resolveTransporter(smtp);
+    if (!resolved) throw new Error('No hay correo configurado para el acuse.');
+    const usingOwn = !!smtp?.host;
+    const from = usingOwn
+      ? resolved.from
+      : `"${this.safeName(companyName)}" <${resolved.from}>`;
+    await resolved.tx.sendMail({
+      from,
+      to,
+      subject,
+      html,
+      replyTo: !usingOwn ? replyTo : undefined,
+    });
+    return { ok: true, via: usingOwn ? 'smtp-empresa' : 'smtp-global' };
+  }
+
   // Correo de restablecimiento para el CLIENTE de la tienda online, con la marca
   // de la empresa dueña del dominio (logo, nombre y color). Diseño email-safe
   // (tablas + estilos en línea) para que se vea bien en todos los clientes.

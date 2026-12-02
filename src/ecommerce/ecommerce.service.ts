@@ -1948,6 +1948,84 @@ export class EcommerceService {
     }
   }
 
+  // Acuse de confirmación: cuando el cliente CONFIRMA (por correo o WhatsApp),
+  // se le avisa por AMBOS canales que el pedido ya quedó confirmado, para que no
+  // lo confirme de nuevo por el otro canal. El correo sale siempre; el WhatsApp
+  // solo si la empresa configuró una plantilla de "confirmado".
+  async sendConfirmationAck(saleId: number, companyId: number) {
+    const sale: any = await this.prisma.sale.findUnique({
+      where: { id: saleId },
+      select: {
+        code: true,
+        ecommerceCustomer: {
+          select: { email: true, phone: true, firstName: true, lastName: true },
+        },
+      },
+    });
+    if (!sale) return;
+
+    const company: any = await this.prisma.company.findUnique({
+      where: { id: companyId },
+      omit: { mailPassword: false, whatsappToken: false },
+    });
+    if (!company) return;
+
+    const ec = sale.ecommerceCustomer;
+    const customerName = `${ec?.firstName || ''} ${ec?.lastName || ''}`.trim();
+    const trackUrl = company.domain
+      ? `https://${company.domain}/?pedido=${encodeURIComponent(sale.code)}`
+      : null;
+
+    const smtp = company.mailHost
+      ? {
+          host: company.mailHost,
+          port: company.mailPort,
+          user: company.mailUser,
+          pass: company.mailPassword,
+          fromEmail: company.mailFromEmail,
+          fromName: company.mailFromName || company.name,
+        }
+      : undefined;
+
+    // ---- CORREO (acuse) ----
+    if (ec?.email) {
+      await this.mail
+        .sendOrderConfirmedAck({
+          to: ec.email,
+          companyName: company.mailFromName || company.name || 'Tienda',
+          smtp,
+          brandColor: company.primaryColor,
+          logo: company.logo || null,
+          customerName: customerName || null,
+          orderCode: sale.code,
+          trackUrl,
+          replyTo: company.email || company.mailFromEmail || null,
+          supportEmail: company.email || company.mailFromEmail || null,
+          supportPhone: company.phone || null,
+        })
+        .catch(() => undefined);
+    }
+
+    // ---- WHATSAPP (acuse) ----
+    if (
+      this.whatsapp &&
+      company.whatsappToken &&
+      company.whatsappPhoneId &&
+      company.whatsappConfirmedTemplate &&
+      ec?.phone
+    ) {
+      await this.whatsapp.sendOrderTemplate({
+        token: company.whatsappToken,
+        phoneId: company.whatsappPhoneId,
+        template: company.whatsappConfirmedTemplate,
+        lang: company.whatsappLang || 'es',
+        to: ec.phone,
+        // Parámetros del cuerpo: nombre y código del pedido.
+        bodyParams: [customerName || 'Hola', sale.code],
+      });
+    }
+  }
+
   // El CLIENTE confirma su pedido tocando el enlace (WhatsApp/correo). Marca el
   // pedido CONFIRMADO y lo habilita para envío (confirmedAt). Público (el token
   // es único y secreto). Idempotente.
@@ -1978,6 +2056,11 @@ export class EcommerceService {
         },
       });
       this.realtime?.emit(sale.local.companyId, 'orders', 'update');
+      // Acuse por correo + WhatsApp: "ya quedó confirmado" (solo la primera vez,
+      // para no duplicar el pedido por el otro canal). No bloquea la respuesta.
+      this.sendConfirmationAck(sale.id, sale.local.companyId).catch(() => {
+        /* el acuse no debe tumbar la confirmación */
+      });
     }
 
     return { success: true, code: sale.code, alreadyConfirmed: already };

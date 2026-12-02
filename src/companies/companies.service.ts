@@ -553,6 +553,7 @@ export class CompaniesService {
       data: {
         whatsappPhoneId: c?.whatsappPhoneId || '',
         whatsappOrderTemplate: c?.whatsappOrderTemplate || '',
+        whatsappConfirmedTemplate: c?.whatsappConfirmedTemplate || '',
         whatsappLang: c?.whatsappLang || 'es',
         hasToken: !!c?.whatsappToken,
         // Confirma por WhatsApp si están los 3: token + phoneId + plantilla.
@@ -574,6 +575,7 @@ export class CompaniesService {
     dto: {
       whatsappPhoneId?: string | null;
       whatsappOrderTemplate?: string | null;
+      whatsappConfirmedTemplate?: string | null;
       whatsappLang?: string | null;
       whatsappToken?: string;
     },
@@ -584,6 +586,10 @@ export class CompaniesService {
     }
     if (dto.whatsappOrderTemplate !== undefined) {
       data.whatsappOrderTemplate = dto.whatsappOrderTemplate?.trim() || null;
+    }
+    if (dto.whatsappConfirmedTemplate !== undefined) {
+      data.whatsappConfirmedTemplate =
+        dto.whatsappConfirmedTemplate?.trim() || null;
     }
     if (dto.whatsappLang !== undefined) {
       data.whatsappLang = dto.whatsappLang?.trim() || 'es';
