@@ -179,6 +179,14 @@ export class EcommerceController {
     return this.ecommerceService.confirmOrderByToken(token);
   }
 
+  // Resumen del pedido para la página de confirmación. Público y sin WebsiteGuard
+  // (el token lo autoriza). Devuelve solo lo necesario para que el cliente revise.
+  @Public()
+  @Get('order/by-token')
+  getOrderByToken(@Query('t') token: string) {
+    return this.ecommerceService.getOrderSummaryByToken(token);
+  }
+
   // ---- Cuenta del cliente de la tienda online ----
 
   @Public()

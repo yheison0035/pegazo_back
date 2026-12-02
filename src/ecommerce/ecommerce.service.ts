@@ -2066,6 +2066,116 @@ export class EcommerceService {
     }
   }
 
+  // Resumen del pedido para la página de confirmación (el cliente revisa sus
+  // datos antes de confirmar). Se identifica SOLO por el token. No expone datos
+  // sensibles de la empresa ni del cliente más allá de lo que él mismo envió.
+  async getOrderSummaryByToken(token: string) {
+    const t = String(token || '').trim();
+    if (!t) throw new BadRequestException('Falta el código de confirmación.');
+
+    const sale: any = await this.prisma.sale.findUnique({
+      where: { confirmToken: t },
+      select: {
+        code: true,
+        subtotal: true,
+        totalAmount: true,
+        notes: true,
+        paymentStatus: true,
+        confirmStatus: true,
+        shipment: { select: { carrier: true } },
+        ecommerceCustomer: {
+          select: {
+            firstName: true,
+            lastName: true,
+            phone: true,
+            address: true,
+            neighborhood: true,
+            city: true,
+            department: true,
+          },
+        },
+        local: {
+          select: {
+            company: {
+              select: { name: true, logo: true, primaryColor: true },
+            },
+          },
+        },
+        items: {
+          select: {
+            quantity: true,
+            price: true,
+            variant: {
+              select: {
+                color: true,
+                inventory: {
+                  select: {
+                    name: true,
+                    images: {
+                      orderBy: { position: 'asc' },
+                      take: 1,
+                      select: { url: true },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+    if (!sale) throw new NotFoundException('No encontramos ese pedido.');
+
+    const ec = sale.ecommerceCustomer;
+    const company = sale.local?.company || {};
+    const subtotal = sale.subtotal != null ? Number(sale.subtotal) : null;
+    const total = Number(sale.totalAmount) || 0;
+    const shippingCost =
+      subtotal != null ? Math.max(total - subtotal, 0) : null;
+    const isPaidOnline = sale.paymentStatus === 'PAGADA';
+    const address = [ec?.address, ec?.neighborhood, ec?.city, ec?.department]
+      .filter(Boolean)
+      .join(', ');
+    const deliveryMatch = /Entrega:\s*([^·]+)/.exec(sale.notes || '');
+    const timeMatch = /Tiempo estimado:\s*([^·]+)/.exec(sale.notes || '');
+
+    return {
+      code: sale.code,
+      confirmStatus: sale.confirmStatus,
+      alreadyConfirmed: sale.confirmStatus === 'CONFIRMADO',
+      store: {
+        name: company.name || 'Tienda',
+        logo: company.logo || null,
+        color: company.primaryColor || null,
+      },
+      customer: {
+        name: `${ec?.firstName || ''} ${ec?.lastName || ''}`.trim() || null,
+        phone: ec?.phone || null,
+        address: address || null,
+      },
+      payment: {
+        isPaidOnline,
+        label: isPaidOnline ? 'Pago en línea' : 'Contra entrega',
+        amountToPay: isPaidOnline ? null : total,
+      },
+      delivery: {
+        label: deliveryMatch ? deliveryMatch[1].trim() : null,
+        carrier: sale.shipment?.carrier || null,
+        estimatedTime: timeMatch ? timeMatch[1].trim() : null,
+      },
+      items: (sale.items || []).map((it: any) => ({
+        name: it.variant?.inventory?.name || 'Producto',
+        color: it.variant?.color || null,
+        quantity: it.quantity,
+        price: Number(it.price) || 0,
+        image: it.variant?.inventory?.images?.[0]?.url || null,
+      })),
+      subtotal,
+      shippingCost,
+      total,
+    };
+  }
+
   // El CLIENTE confirma su pedido tocando el enlace (WhatsApp/correo). Marca el
   // pedido CONFIRMADO y lo habilita para envío (confirmedAt). Público (el token
   // es único y secreto). Idempotente.
