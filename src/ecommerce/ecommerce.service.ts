@@ -2097,7 +2097,12 @@ export class EcommerceService {
         local: {
           select: {
             company: {
-              select: { name: true, logo: true, primaryColor: true },
+              select: {
+                name: true,
+                logo: true,
+                primaryColor: true,
+                domain: true,
+              },
             },
           },
         },
@@ -2147,6 +2152,9 @@ export class EcommerceService {
         name: company.name || 'Tienda',
         logo: company.logo || null,
         color: company.primaryColor || null,
+        // URL pública de la tienda, para que "Volver a la tienda" lleve al
+        // dominio real (no al dominio central de Pegazo donde abre el enlace).
+        url: company.domain ? `https://${company.domain}` : null,
       },
       customer: {
         name: `${ec?.firstName || ''} ${ec?.lastName || ''}`.trim() || null,
