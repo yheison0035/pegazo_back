@@ -248,7 +248,7 @@ export class EcommerceService {
             images: {
               orderBy: { position: 'asc' },
             },
-            variants: true,
+            variants: { where: { isActive: true } },
             brand: true,
             features: { orderBy: { order: 'asc' } },
             specifications: { orderBy: { order: 'asc' } },
@@ -333,7 +333,7 @@ export class EcommerceService {
             category: true,
             brand: true,
             images: { orderBy: { position: 'asc' } },
-            variants: true,
+            variants: { where: { isActive: true } },
           },
         },
       },
@@ -537,7 +537,7 @@ export class EcommerceService {
         category: true,
         brand: true,
         images: { orderBy: { position: 'asc' } },
-        variants: true,
+        variants: { where: { isActive: true } },
         features: { orderBy: { order: 'asc' } },
         specifications: { orderBy: { order: 'asc' } },
       },
@@ -591,7 +591,7 @@ export class EcommerceService {
       take: limit,
       include: {
         images: { orderBy: { position: 'asc' } },
-        variants: true,
+        variants: { where: { isActive: true } },
         brand: true,
         category: true,
       },
@@ -644,7 +644,7 @@ export class EcommerceService {
       take: limit,
       include: {
         images: { orderBy: { position: 'asc' } },
-        variants: true,
+        variants: { where: { isActive: true } },
         brand: true,
         category: true,
       },
@@ -689,7 +689,7 @@ export class EcommerceService {
       where: { localId, status: 'ACTIVO' },
       include: {
         images: { orderBy: { position: 'asc' } },
-        variants: true,
+        variants: { where: { isActive: true } },
         brand: true,
         category: true,
       },
@@ -899,7 +899,7 @@ export class EcommerceService {
       where,
       include: {
         images: { orderBy: { position: 'asc' } },
-        variants: true,
+        variants: { where: { isActive: true } },
         brand: true,
         category: true,
       },
@@ -1027,7 +1027,7 @@ export class EcommerceService {
       },
       include: {
         images: { orderBy: { position: 'asc' } },
-        variants: true,
+        variants: { where: { isActive: true } },
         // Marca y categoría enriquecen el SEO (keywords + datos estructurados).
         brand: true,
         category: true,
@@ -1121,7 +1121,7 @@ export class EcommerceService {
       },
       include: {
         images: { orderBy: { position: 'asc' } },
-        variants: true,
+        variants: { where: { isActive: true } },
         brand: true,
         category: true,
       },
@@ -1219,7 +1219,7 @@ export class EcommerceService {
           orderBy: { position: 'asc' },
           take: 1,
         },
-        variants: true,
+        variants: { where: { isActive: true } },
         brand: { select: { name: true } },
         category: { select: { name: true } },
       },
