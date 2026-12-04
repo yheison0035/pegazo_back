@@ -3,6 +3,7 @@ import { PrismaService } from '@/prisma.service';
 import { hasRole } from '@/common/role-check.util';
 import { Role } from '@prisma/client';
 import { getAccessibleLocalIds } from '@/common/access-locals.util';
+import { IMAGE_ONLY_WHERE, firstImageUrl } from '@/common/media.util';
 
 // Buscador global (command palette ⌘K). Devuelve, en una sola llamada, los
 // productos y clientes de la empresa que coinciden con el término, ya filtrados
@@ -144,7 +145,12 @@ export class SearchService {
       take: 8,
       orderBy: { name: 'asc' },
       include: {
-        images: { orderBy: { position: 'asc' }, take: 1 },
+        // Miniatura: solo fotos (nunca un video).
+        images: {
+          where: IMAGE_ONLY_WHERE,
+          orderBy: { position: 'asc' },
+          take: 1,
+        },
         variants: { where: { isActive: true }, select: { stock: true } },
         category: { select: { name: true } },
       },
@@ -170,7 +176,7 @@ export class SearchService {
         stock,
         minStock: p.minStock ?? 0,
         status: p.status,
-        image: p.images[0]?.url || null,
+        image: firstImageUrl(p.images),
         categoryName: p.category?.name || null,
       };
     });

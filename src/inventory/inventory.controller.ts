@@ -197,7 +197,13 @@ export class InventoryController {
   // Endpoint para sincronizar imágenes de un producto
   @Roles('SUPER_ADMIN', 'ADMIN', 'RECEPCIONISTA')
   @Put(':id/images')
-  @UseInterceptors(FilesInterceptor('images', 10))
+  // Hasta 10 archivos (fotos o videos cortos del producto). Límite por archivo
+  // de 25 MB para que quepa un video de ~15 MB; solo aplica a este endpoint.
+  @UseInterceptors(
+    FilesInterceptor('images', 10, {
+      limits: { fileSize: 25 * 1024 * 1024 }, // 25 MB
+    }),
+  )
   syncImages(
     @Param('id', ParseIntPipe) id: number,
     @UploadedFiles() files: Express.Multer.File[],

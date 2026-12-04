@@ -23,6 +23,11 @@ import { AuditService } from '@/audit/audit.service';
 import { PlanLimitsService } from '@/common/plan-limits.service';
 import { NotificationsService } from '@/notifications/notifications.service';
 import { DriveService } from '@/drive/drive.service';
+import {
+  IMAGE_ONLY_WHERE,
+  cloudinaryResourceType,
+  firstImageUrl,
+} from '@/common/media.util';
 
 @Injectable()
 export class InventoryService {
@@ -124,7 +129,8 @@ export class InventoryService {
         name: p.name,
         description: stripHtml(p.description),
         price: p.onlinePrice ?? p.salePrice,
-        image: imgs[0] || null,
+        // Principal para la card: la primera foto (los videos quedan en images).
+        image: firstImageUrl(imgs),
         images: imgs,
         // "Etiquetas" (features visibles) para las cards y el detalle (PDP).
         tags: (p.features || []).map((f) => f.title).filter(Boolean),
@@ -651,7 +657,12 @@ export class InventoryService {
             isActive: true,
           },
         },
-        images: { orderBy: { position: 'asc' }, take: 1 },
+        // Miniatura del buscador: solo fotos (nunca un video).
+        images: {
+          where: IMAGE_ONLY_WHERE,
+          orderBy: { position: 'asc' },
+          take: 1,
+        },
       },
 
       take: 20,
@@ -1986,7 +1997,9 @@ export class InventoryService {
     await assertLocalAccess(this.prisma, user, product.localId);
 
     for (const img of product.images) {
-      await this.cloudinaryService.deleteImage(img.publicId).catch(() => null);
+      await this.cloudinaryService
+        .deleteImage(img.publicId, cloudinaryResourceType(img.url))
+        .catch(() => null);
     }
 
     await this.prisma.inventory.delete({ where: { id } });
@@ -2024,37 +2037,50 @@ export class InventoryService {
 
     const folder = `inventory/${product.category?.name || 'general'}`;
 
-    await this.prisma.$transaction(async (tx) => {
-      // 1) Eliminar las que ya no se conservan (de Cloudinary y de la BD).
-      if (Array.isArray(keepImageIds)) {
-        const toDelete = product.images.filter(
-          (img) => !keepImageIds.includes(img.id),
-        );
+    const toDelete = Array.isArray(keepImageIds)
+      ? product.images.filter((img) => !keepImageIds.includes(img.id))
+      : [];
 
-        for (const img of toDelete) {
-          await this.cloudinaryService.deleteImage(img.publicId).catch(() => null);
-          await tx.inventoryImage.delete({ where: { id: img.id } });
-        }
+    // Subidas a Cloudinary ANTES de la transacción: un video (~15 MB) puede
+    // tardar más que el tiempo máximo de una transacción de Prisma, y así no se
+    // tiene la conexión a la BD ocupada mientras sube. Si algo falla, se borran
+    // las ya subidas para no dejar archivos huérfanos.
+    const uploads: { url: string; publicId: string }[] = [];
+    const discardUploads = async () => {
+      for (const up of uploads) {
+        await this.cloudinaryService
+          .deleteImage(up.publicId, cloudinaryResourceType(up.url))
+          .catch(() => null);
+      }
+    };
+    try {
+      for (const file of files || []) {
+        uploads.push(await this.cloudinaryService.uploadImage(file, folder));
+      }
+    } catch (error) {
+      await discardUploads();
+      throw error;
+    }
+
+    const synced = this.prisma.$transaction(async (tx) => {
+      // 1) Eliminar de la BD las que ya no se conservan (de Cloudinary se borran
+      // al confirmar la transacción).
+      for (const img of toDelete) {
+        await tx.inventoryImage.delete({ where: { id: img.id } });
       }
 
-      // 2) Subir las nuevas (posición temporal alta para no chocar).
+      // 2) Registrar las nuevas (posición temporal alta para no chocar).
       const newImageIds: number[] = [];
-      if (files) {
-        for (let i = 0; i < files.length; i++) {
-          const upload = await this.cloudinaryService.uploadImage(
-            files[i],
-            folder,
-          );
-          const created = await tx.inventoryImage.create({
-            data: {
-              inventoryId,
-              url: upload.url,
-              publicId: upload.publicId,
-              position: 1000 + i,
-            },
-          });
-          newImageIds.push(created.id);
-        }
+      for (let i = 0; i < uploads.length; i++) {
+        const created = await tx.inventoryImage.create({
+          data: {
+            inventoryId,
+            url: uploads[i].url,
+            publicId: uploads[i].publicId,
+            position: 1000 + i,
+          },
+        });
+        newImageIds.push(created.id);
       }
 
       // 3) Reposicionar TODO según el orden final (id existente o 'NEW'). Así se
@@ -2092,6 +2118,22 @@ export class InventoryService {
         }
       }
     });
+
+    try {
+      await synced;
+    } catch (error) {
+      // La BD quedó como estaba: se descartan las subidas nuevas.
+      await discardUploads();
+      throw error;
+    }
+
+    // Confirmado en la BD: ahora sí se borran de Cloudinary las retiradas (los
+    // videos con resource_type 'video', si no Cloudinary no los encuentra).
+    for (const img of toDelete) {
+      await this.cloudinaryService
+        .deleteImage(img.publicId, cloudinaryResourceType(img.url))
+        .catch(() => null);
+    }
 
     return { success: true, message: 'Imágenes sincronizadas' };
   }

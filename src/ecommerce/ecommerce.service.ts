@@ -18,6 +18,7 @@ import {
 import { RealtimeService } from '@/realtime/realtime.service';
 import { NotificationsService } from '@/notifications/notifications.service';
 import { PushService } from '@/push/push.service';
+import { IMAGE_ONLY_WHERE, firstImageUrl } from '@/common/media.util';
 
 const SORT_OPTIONS = [
   { label: 'Precio: menor a mayor', value: 'price_asc' },
@@ -233,6 +234,8 @@ export class EcommerceService {
           discount,
           stock,
           brand: product.brand?.name ?? null,
+          // Principal para la card (nunca un video); images conserva los videos.
+          image: firstImageUrl(product.images),
           images: product.images.map((img) => img.url),
         };
       }),
@@ -314,7 +317,7 @@ export class EcommerceService {
           colors,
           brand: product.brand?.name ?? null,
           category: product.category ? this.slugify(product.category.name) : null,
-          image: product.images[0]?.url ?? null,
+          image: firstImageUrl(product.images),
           images: product.images.map((img) => img.url),
         };
       });
@@ -513,7 +516,7 @@ export class EcommerceService {
         discount,
         colors,
         brand: product.brand?.name ?? null,
-        image: product.images[0]?.url ?? null,
+        image: firstImageUrl(product.images),
         images: product.images.map((img) => img.url),
         category: product.category
           ? product.category.name
@@ -572,7 +575,7 @@ export class EcommerceService {
           colors,
           brand: product.brand?.name ?? null,
           category: product.category?.name ?? null,
-          image: product.images[0]?.url ?? null,
+          image: firstImageUrl(product.images),
           images: product.images.map((img) => img.url),
         };
       }),
@@ -624,7 +627,7 @@ export class EcommerceService {
           colors,
           brand: product.brand?.name ?? null,
           category: product.category?.name ?? null,
-          image: product.images[0]?.url ?? null,
+          image: firstImageUrl(product.images),
           images: product.images.map((img) => img.url),
         };
       }),
@@ -706,7 +709,7 @@ export class EcommerceService {
           colors,
           brand: product.brand?.name ?? null,
           category: product.category?.name ?? null,
-          image: product.images[0]?.url ?? null,
+          image: firstImageUrl(product.images),
           images: product.images.map((img) => img.url),
         };
       }),
@@ -935,7 +938,7 @@ export class EcommerceService {
         colors,
         brand: product.brand?.name ?? null,
         category: product.category?.name ?? null,
-        image: product.images[0]?.url ?? null,
+        image: firstImageUrl(product.images),
         images: product.images.map((img) => img.url),
       };
     });
@@ -1013,6 +1016,8 @@ export class EcommerceService {
           backorder: this.backorderActive(product),
         oldPrice,
         discount,
+        // Principal (SEO/OpenGraph): la primera foto; images conserva los videos.
+        image: firstImageUrl(product.images),
         images: product.images.map((i) => i.url),
         colors,
         // Datos para SEO (datos estructurados de producto y palabras clave).
@@ -1103,7 +1108,7 @@ export class EcommerceService {
         colors,
         brand: product.brand?.name ?? null,
         category: product.category?.name ?? null,
-        image: product.images[0]?.url ?? null,
+        image: firstImageUrl(product.images),
         images: product.images.map((img) => img.url),
       };
     });
@@ -1133,6 +1138,7 @@ export class EcommerceService {
         },
         // Imagen principal para el sitemap de im\u00e1genes (tr\u00e1fico de Google Im\u00e1genes).
         images: {
+          where: IMAGE_ONLY_WHERE,
           select: { url: true },
           orderBy: { position: 'asc' },
           take: 1,
@@ -1148,7 +1154,7 @@ export class EcommerceService {
         .replace(/[\u0300-\u036f]/g, '')
         .replace(/\s+/g, '-'),
       updatedAt: p.updatedAt,
-      image: p.images?.[0]?.url ?? null,
+      image: firstImageUrl(p.images),
     }));
   }
 
@@ -1162,7 +1168,12 @@ export class EcommerceService {
       where: { status: 'ACTIVO', localId },
       orderBy: { updatedAt: 'desc' },
       include: {
-        images: { select: { url: true }, orderBy: { position: 'asc' }, take: 1 },
+        images: {
+          where: IMAGE_ONLY_WHERE,
+          select: { url: true },
+          orderBy: { position: 'asc' },
+          take: 1,
+        },
         variants: true,
         brand: { select: { name: true } },
         category: { select: { name: true } },
@@ -1189,7 +1200,7 @@ export class EcommerceService {
           availability: inStock ? 'in_stock' : 'out_of_stock',
           brand: p.brand?.name ?? null,
           gtin: p.barcode ?? null,
-          image: p.images?.[0]?.url ?? null,
+          image: firstImageUrl(p.images),
         };
       });
   }
@@ -1853,6 +1864,7 @@ export class EcommerceService {
                   select: {
                     name: true,
                     images: {
+                      where: IMAGE_ONLY_WHERE,
                       orderBy: { position: 'asc' },
                       take: 1,
                       select: { url: true },
@@ -2162,6 +2174,7 @@ export class EcommerceService {
                   select: {
                     name: true,
                     images: {
+                      where: IMAGE_ONLY_WHERE,
                       orderBy: { position: 'asc' },
                       take: 1,
                       select: { url: true },

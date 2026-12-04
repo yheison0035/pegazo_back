@@ -8,11 +8,14 @@ export class CloudinaryService {
     private cloudinary: typeof Cloudinary,
   ) {}
 
+  // Sube una imagen. Si el archivo es un video (galería de productos) se sube
+  // como recurso de video; las imágenes conservan el comportamiento de siempre.
   async uploadImage(
     file: Express.Multer.File,
     folder: string,
     publicId?: string,
   ): Promise<{ url: string; publicId: string }> {
+    const isVideo = String(file?.mimetype || '').startsWith('video/');
     return new Promise((resolve, reject) => {
       this.cloudinary.uploader
         .upload_stream(
@@ -20,6 +23,7 @@ export class CloudinaryService {
             folder,
             public_id: publicId,
             overwrite: !!publicId,
+            ...(isVideo ? { resource_type: 'video' as const } : {}),
           },
           (error, result) => {
             if (error) return reject(error);
@@ -54,7 +58,14 @@ export class CloudinaryService {
     });
   }
 
-  async deleteImage(publicId: string) {
+  // Borra un recurso. Los videos exigen resource_type 'video' (por defecto
+  // Cloudinary asume imagen y no los encontraría).
+  async deleteImage(publicId: string, resourceType?: 'image' | 'video') {
+    if (resourceType === 'video') {
+      return this.cloudinary.uploader.destroy(publicId, {
+        resource_type: 'video',
+      });
+    }
     return this.cloudinary.uploader.destroy(publicId);
   }
 }
