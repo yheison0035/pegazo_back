@@ -112,6 +112,12 @@ export class UpdateWebsiteDto {
   @MaxLength(320)
   metaDescription?: string;
 
+  /** Código de verificación de Google (meta-etiqueta google-site-verification). */
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  googleSiteVerification?: string;
+
   /** Local (sede) cuyo inventario se publica en la tienda. */
   @IsOptional()
   @Type(() => Number)

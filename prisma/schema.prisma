@@ -2076,6 +2076,11 @@ model WebsiteSetting {
   metaTitle       String?
   metaDescription String?
 
+  // Código de verificación de Google (meta-etiqueta google-site-verification).
+  // La tienda lo pinta en el <head>; sirve para verificar el dominio en Google
+  // Search Console y Google Merchant Center sin tocar el DNS del cliente.
+  googleSiteVerification String?
+
   ecommerceLocalId Int?
 
   ecommerceLocal Local? @relation(fields: [ecommerceLocalId], references: [id])

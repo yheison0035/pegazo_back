@@ -309,6 +309,7 @@ export class WebsiteService {
       footerText,
       metaTitle,
       metaDescription,
+      googleSiteVerification,
       ecommerceLocalId,
       // El resto son campos de la empresa (identidad y diseño).
       ...companyFields
@@ -361,6 +362,7 @@ export class WebsiteService {
       footerText,
       metaTitle,
       metaDescription,
+      googleSiteVerification,
       ecommerceLocalId,
     };
 
