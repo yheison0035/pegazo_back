@@ -137,23 +137,68 @@ export class EcommerceService {
     );
   }
 
-  // Colores/variantes de la tienda, cada uno con su cantidad EFECTIVA (ver
-  // variantEffectiveStock). Los elaborados conservan su comportamiento.
-  private displayColors(product: any): any[] {
-    if (product.trackStock === false) {
-      return (product.variants || []).map((x: any) => ({
-        variantId: x.id,
-        name: x.color,
-        size: x.size,
-        stock: x.stock,
-      }));
+  // ¿El nombre de color es un placeholder "sin color real"? El CRM guarda 'ÚNICO'
+  // cuando el producto no maneja color. La tienda lo oculta del selector.
+  private isPlaceholderColor(raw: any): boolean {
+    const u = String(raw ?? '')
+      .trim()
+      .toUpperCase();
+    return u === '' || u === 'ÚNICO' || u === 'UNICO';
+  }
+
+  // Normaliza el nombre de un color para mostrarlo: recorta espacios y, si viene
+  // TODO EN MAYÚSCULAS (import inconsistente), lo pasa a Tipo Título para que no
+  // aparezca duplicado con su versión en minúscula (AMARILLO vs Amarillo). Los
+  // placeholders ('ÚNICO') se dejan igual (la tienda ya los oculta por su nombre).
+  private cleanColorName(raw: any): string {
+    const s = String(raw ?? '').trim();
+    if (!s || this.isPlaceholderColor(s)) return s;
+    if (s === s.toUpperCase()) {
+      return s.toLowerCase().replace(/(^|\s)\p{L}/gu, (m) => m.toUpperCase());
     }
-    return (product.variants || []).map((x: any) => ({
-      variantId: x.id,
-      name: x.color,
-      size: x.size,
-      stock: this.variantEffectiveStock(product, x),
-    }));
+    return s;
+  }
+
+  // Colores/variantes que ve la tienda, YA CONSOLIDADOS: una sola entrada por
+  // color+talla real. Se fusionan variantes duplicadas (mismo color ignorando
+  // mayúsculas/espacios y misma talla) sumando su stock, para que no aparezcan
+  // colores repetidos (p.ej. "Negro, Negro, Negro"). Cada color lleva su cantidad
+  // EFECTIVA (ver variantEffectiveStock). Los elaborados (trackStock=false) usan
+  // su stock real. Se conserva un variantId representativo (con stock si lo hay)
+  // para añadir al carrito, y se mantienen las tallas como entradas distintas.
+  private displayColors(product: any): any[] {
+    const tracks = product.trackStock !== false;
+    const variants = product.variants || [];
+    const stockOf = (x: any) =>
+      tracks ? this.variantEffectiveStock(product, x) : this.realVariantStock(x);
+
+    const groups = new Map<string, any>();
+    for (const x of variants) {
+      const color = String(x.color ?? '').trim();
+      const size = String(x.size ?? '').trim();
+      const key = `${color.toLowerCase()}|${size.toLowerCase()}`;
+      const s = stockOf(x);
+      const g = groups.get(key);
+      if (!g) {
+        groups.set(key, {
+          variantId: x.id,
+          name: this.cleanColorName(color),
+          size: size || null,
+          stock: s,
+          _hasStock: s > 0,
+        });
+      } else {
+        g.stock += s;
+        // Preferimos un variantId que tenga stock, para que el carrito use una
+        // variante vendible al fusionar duplicados.
+        if (!g._hasStock && s > 0) {
+          g.variantId = x.id;
+          g._hasStock = true;
+        }
+      }
+    }
+
+    return [...groups.values()].map(({ _hasStock, ...rest }) => rest);
   }
 
   // Descuento (en pesos) por pagar EN LÍNEA: % de la empresa aplicado al subtotal

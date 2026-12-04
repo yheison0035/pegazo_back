@@ -155,6 +155,66 @@ describe('EcommerceService · backorder (seguir vendiendo sin stock)', () => {
   });
 });
 
+describe('EcommerceService · consolidación de colores (datos reales)', () => {
+  it('fusiona variantes duplicadas del mismo color sumando su stock', () => {
+    const p = product({
+      variants: [
+        { id: 1, color: 'Negro', size: null, stock: 8 },
+        { id: 2, color: 'Negro', size: null, stock: 0 },
+        { id: 3, color: 'Negro', size: null, stock: 0 },
+      ],
+    });
+    const colors = svc.displayColors(p);
+    expect(colors).toHaveLength(1);
+    expect(colors[0].name).toBe('Negro');
+    expect(colors[0].stock).toBe(8);
+    // Usa un variantId con stock para el carrito.
+    expect(colors[0].variantId).toBe(1);
+  });
+
+  it('fusiona mismo color en distinta mayúscula (AMARILLO + Amarillo)', () => {
+    const p = product({
+      variants: [
+        { id: 1, color: 'AMARILLO', size: null, stock: 2 },
+        { id: 2, color: 'Amarillo', size: null, stock: 3 },
+      ],
+    });
+    const colors = svc.displayColors(p);
+    expect(colors).toHaveLength(1);
+    expect(colors[0].name).toBe('Amarillo'); // normalizado a Tipo Título
+    expect(colors[0].stock).toBe(5);
+  });
+
+  it('prefiere un variantId con stock al fusionar (primera sin stock)', () => {
+    const p = product({
+      variants: [
+        { id: 10, color: 'Verde', size: null, stock: 0 },
+        { id: 11, color: 'Verde', size: null, stock: 6 },
+      ],
+    });
+    const colors = svc.displayColors(p);
+    expect(colors).toHaveLength(1);
+    expect(colors[0].stock).toBe(6);
+    expect(colors[0].variantId).toBe(11);
+  });
+
+  it('mantiene las tallas como entradas distintas y fusiona duplicados por talla', () => {
+    const p = product({
+      variants: [
+        { id: 1, color: 'Rojo', size: 'M', stock: 2 },
+        { id: 2, color: 'Rojo', size: 'M', stock: 1 }, // duplicado talla M
+        { id: 3, color: 'Rojo', size: 'L', stock: 4 },
+      ],
+    });
+    const colors = svc.displayColors(p);
+    expect(colors).toHaveLength(2);
+    const m = colors.find((c: any) => c.size === 'M');
+    const l = colors.find((c: any) => c.size === 'L');
+    expect(m.stock).toBe(3);
+    expect(l.stock).toBe(4);
+  });
+});
+
 describe('EcommerceService · descuento por pago en línea', () => {
   it('aplica el % al subtotal solo cuando el pago es en línea', () => {
     // 5% de 100.000 = 5.000
