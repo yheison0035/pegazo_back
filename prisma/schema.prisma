@@ -942,6 +942,14 @@ model Inventory {
   // = elaborado al momento sin stock (platos de un menú), se puede vender siempre.
   trackStock Boolean @default(true)
 
+  // "Seguir vendiendo sin stock" (backorder, como Shopify). Si true, la TIENDA
+  // ONLINE sigue vendiendo este producto aunque el stock real llegue a 0 (el
+  // proveedor lo surte): no aparece agotado y se ve igual que los demás. El stock
+  // real se descuenta igual (puede quedar negativo = lo que se debe surtir). Solo
+  // aplica cuando el producto SÍ controla stock (trackStock=true) y NO tiene un
+  // bucket "cantidad tienda online" fijado (ese bucket es un tope explícito).
+  allowBackorder Boolean @default(false)
+
   // Disponibilidad para la venta/menú (restaurante): un plato se marca "no
   // disponible" desde cocina/admin cuando se agota; sigue visible pero NO se
   // puede pedir, y el mesero lo ve inactivo en vivo. No borra ni inactiva el

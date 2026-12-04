@@ -82,33 +82,62 @@ export class EcommerceService {
     return (product?.variants || []).some((x: any) => x?.onlineStock != null);
   }
 
-  // Stock que VE la tienda online para un producto. La tienda funciona SOLO con
-  // la cantidad tienda online: si no hay nada configurado, queda SIN STOCK (0),
-  // nunca cae al stock real. Excepción: los "elaborados" (trackStock=false) no
-  // controlan stock y se venden siempre.
-  //  - por color: suma del bucket de cada variante (color sin bucket = 0);
-  //  - único (bucket producto): ESE número compartido;
-  //  - sin nada: 0 (sin stock).
+  // Stock REAL (físico) de una variante, acotado a >= 0.
+  private realVariantStock(x: any): number {
+    return Math.max(0, Number(x?.stock) || 0);
+  }
+
+  // Cantidad EFECTIVA de la tienda online para UNA variante (color), con esta
+  // precedencia: bucket por color → bucket del producto → STOCK REAL. Así la
+  // tienda queda SINCRONIZADA al inventario por defecto, y el bucket "cantidad
+  // tienda online" (si se fija) actúa como override/tope explícito.
+  private variantEffectiveStock(product: any, x: any): number {
+    const vb = this.variantOnlineValue(x);
+    if (vb != null) return vb;
+    const pb = this.onlineStockValue(product);
+    if (pb != null) return pb;
+    return this.realVariantStock(x);
+  }
+
+  // ¿El producto usa el STOCK REAL (sin ningún bucket fijado)? Solo en ese modo
+  // aplica el backorder ("seguir vendiendo sin stock").
+  private usesRealStock(product: any): boolean {
+    return (
+      !this.hasVariantOnline(product) && this.onlineStockValue(product) == null
+    );
+  }
+
+  // ¿"Seguir vendiendo sin stock" (backorder) activo? Solo si el producto controla
+  // stock, tiene la opción activada y usa el stock real (un bucket fijado es tope).
+  private backorderActive(product: any): boolean {
+    return (
+      product.trackStock !== false &&
+      product.allowBackorder === true &&
+      this.usesRealStock(product)
+    );
+  }
+
+  // Stock total que VE la tienda online. Por defecto = stock real (sincronizado al
+  // inventario); si hay bucket de PRODUCTO compartido (y ningún bucket por color),
+  // ese número; los elaborados (trackStock=false) suman su stock. El backorder no
+  // infla el total: solo cambia que se pueda comprar en 0 (ver backorderActive).
   private displayStock(product: any): number {
     if (product.trackStock === false) {
       return (product.variants || []).reduce(
-        (s: number, x: any) => s + (Number(x.stock) || 0),
+        (s: number, x: any) => s + this.realVariantStock(x),
         0,
       );
     }
-    if (this.hasVariantOnline(product)) {
-      return (product.variants || []).reduce(
-        (s: number, x: any) => s + (this.variantOnlineValue(x) ?? 0),
-        0,
-      );
-    }
-    const v = this.onlineStockValue(product);
-    return v != null ? v : 0;
+    const pb = this.onlineStockValue(product);
+    if (pb != null && !this.hasVariantOnline(product)) return pb;
+    return (product.variants || []).reduce(
+      (s: number, x: any) => s + this.variantEffectiveStock(product, x),
+      0,
+    );
   }
 
-  // Colores/variantes de la tienda. Se muestran TODAS las variantes con su
-  // cantidad online (color sin bucket = 0 → aparece agotado). Los elaborados
-  // (trackStock=false) no controlan stock y conservan su comportamiento.
+  // Colores/variantes de la tienda, cada uno con su cantidad EFECTIVA (ver
+  // variantEffectiveStock). Los elaborados conservan su comportamiento.
   private displayColors(product: any): any[] {
     if (product.trackStock === false) {
       return (product.variants || []).map((x: any) => ({
@@ -118,13 +147,11 @@ export class EcommerceService {
         stock: x.stock,
       }));
     }
-    const perColor = this.hasVariantOnline(product);
-    const pv = this.onlineStockValue(product);
     return (product.variants || []).map((x: any) => ({
       variantId: x.id,
       name: x.color,
       size: x.size,
-      stock: perColor ? (this.variantOnlineValue(x) ?? 0) : pv != null ? pv : 0,
+      stock: this.variantEffectiveStock(product, x),
     }));
   }
 
@@ -201,6 +228,7 @@ export class EcommerceService {
           price,
           unit: product.unit ?? 'UNIDAD',
           trackStock: product.trackStock,
+          backorder: this.backorderActive(product),
           oldPrice,
           discount,
           stock,
@@ -279,6 +307,7 @@ export class EcommerceService {
           price,
           unit: product.unit ?? 'UNIDAD',
           trackStock: product.trackStock,
+          backorder: this.backorderActive(product),
           oldPrice,
           discount,
           stock,
@@ -479,6 +508,7 @@ export class EcommerceService {
         price,
           unit: product.unit ?? 'UNIDAD',
           trackStock: product.trackStock,
+          backorder: this.backorderActive(product),
         oldPrice,
         discount,
         colors,
@@ -535,6 +565,7 @@ export class EcommerceService {
           price,
           unit: product.unit ?? 'UNIDAD',
           trackStock: product.trackStock,
+          backorder: this.backorderActive(product),
           oldPrice,
           discount,
           stock,
@@ -586,6 +617,7 @@ export class EcommerceService {
           price,
           unit: product.unit ?? 'UNIDAD',
           trackStock: product.trackStock,
+          backorder: this.backorderActive(product),
           oldPrice,
           discount,
           stock,
@@ -666,6 +698,7 @@ export class EcommerceService {
           price,
           unit: product.unit ?? 'UNIDAD',
           trackStock: product.trackStock,
+          backorder: this.backorderActive(product),
           oldPrice,
           discount,
           stock,
@@ -895,6 +928,7 @@ export class EcommerceService {
         price,
           unit: product.unit ?? 'UNIDAD',
           trackStock: product.trackStock,
+          backorder: this.backorderActive(product),
         oldPrice,
         discount,
         stock,
@@ -960,16 +994,9 @@ export class EcommerceService {
       return { success: false, data: null };
     }
 
-    // Con cantidad online definida (bucket virtual) cada color muestra el stock
-    // virtual, así el producto nunca aparece agotado por el stock real. Sin ella,
-    // se muestran todas las variantes con su stock real (comportamiento actual).
-    const detailOnline = this.onlineStockValue(product);
-    const colors = product.variants.map((v) => ({
-      variantId: v.id,
-      name: v.color,
-      size: v.size,
-      stock: detailOnline != null ? detailOnline : v.stock,
-    }));
+    // Misma resolución por color que el listado (bucket por color → bucket del
+    // producto → stock real), para que la ficha y las tarjetas coincidan.
+    const colors = this.displayColors(product);
 
     const { price, oldPrice, discount } = this.priceInfo(product);
 
@@ -983,6 +1010,7 @@ export class EcommerceService {
         price,
           unit: product.unit ?? 'UNIDAD',
           trackStock: product.trackStock,
+          backorder: this.backorderActive(product),
         oldPrice,
         discount,
         images: product.images.map((i) => i.url),
@@ -1068,6 +1096,7 @@ export class EcommerceService {
         price,
           unit: product.unit ?? 'UNIDAD',
           trackStock: product.trackStock,
+          backorder: this.backorderActive(product),
         oldPrice,
         discount,
         stock,
@@ -1145,7 +1174,8 @@ export class EcommerceService {
       .map((p) => {
         const { price, oldPrice } = this.priceInfo(p);
         const stock = this.displayStock(p);
-        const inStock = p.trackStock === false || stock > 0;
+        const inStock =
+          p.trackStock === false || stock > 0 || this.backorderActive(p);
         return {
           id: p.id,
           name: p.name,
@@ -1383,9 +1413,9 @@ export class EcommerceService {
         // Los "elaborados" (platos de un menú) no controlan stock: se pueden
         // pedir siempre y no se validan ni descuentan existencias.
         const tracksStock = variant.inventory.trackStock !== false;
-        // Bucket virtual de la tienda (precedencia): si la VARIANTE tiene cantidad
-        // online por color se usa ESA; si no, la del PRODUCTO; si tampoco, el
-        // stock real. Nunca se toca el stock real cuando hay bucket.
+        // Precedencia de la cantidad de la tienda: bucket por color → bucket del
+        // producto → STOCK REAL (sincronizado al inventario). Un bucket fijado es
+        // un tope explícito; sin bucket se usa y se descuenta el stock real.
         const variantOnline: number | null =
           variant.onlineStock != null
             ? Math.max(0, Math.floor(Number(variant.onlineStock)))
@@ -1394,18 +1424,26 @@ export class EcommerceService {
           variant.inventory.onlineStock != null
             ? variant.inventory.onlineStock
             : null;
-        // La tienda vende SOLO la cantidad tienda online. Sin bucket (ni por
-        // color ni del producto) → 0 (sin stock); nunca el stock real.
-        const effectiveOnline: number =
+        const realStock = Math.max(0, Number(variant.stock) || 0);
+        const effective: number =
           variantOnline != null
             ? variantOnline
             : productOnline != null
               ? productOnline
-              : 0;
+              : realStock;
+        // "Seguir vendiendo sin stock" (backorder): solo cuando se usa el stock
+        // real (sin bucket) y el producto lo tiene activado. Permite comprar aunque
+        // el stock real esté en 0 (el proveedor lo surte); el stock puede quedar
+        // negativo = lo que falta por surtir.
+        const canBackorder =
+          tracksStock &&
+          variant.inventory.allowBackorder === true &&
+          variantOnline == null &&
+          productOnline == null;
 
-        if (tracksStock && effectiveOnline < item.quantity) {
+        if (tracksStock && !canBackorder && effective < item.quantity) {
           throw new BadRequestException(
-            `Stock insuficiente para ${variant.inventory.name} (${variant.color}). Quedan ${effectiveOnline}.`,
+            `Stock insuficiente para ${variant.inventory.name} (${variant.color}). Quedan ${effective}.`,
           );
         }
 
@@ -1419,14 +1457,13 @@ export class EcommerceService {
         total += subtotal;
 
         // Descontar de forma ATÓMICA (solo si controla inventario y NO es pago en
-        // línea): el UPDATE solo aplica si aún hay existencias, así nunca queda
-        // negativo (sin sobreventa). Con cantidad online definida se descuenta la
-        // cantidad online del PRODUCTO (bucket virtual), nunca el stock real; sin
-        // ella, el stock real de la variante (comportamiento actual). En pago en
-        // línea el descuento ocurre al confirmar el pago (webhook).
+        // línea): con bucket (por color o de producto) se descuenta ESE bucket con
+        // tope; sin bucket, el STOCK REAL de la variante. Con backorder el stock
+        // real se descuenta SIN tope (puede quedar negativo). En pago en línea el
+        // descuento ocurre al confirmar el pago (webhook).
         if (tracksStock && !isOnline) {
           if (variantOnline != null) {
-            // Bucket por color: descuenta la cantidad online de ESTA variante.
+            // Bucket por color (tope): descuenta la cantidad online de la variante.
             const dec = await tx.inventoryVariant.updateMany({
               where: { id: variant.id, onlineStock: { gte: item.quantity } },
               data: { onlineStock: { decrement: item.quantity } },
@@ -1437,7 +1474,7 @@ export class EcommerceService {
               );
             }
           } else if (productOnline != null) {
-            // Bucket del producto (número único compartido).
+            // Bucket del producto (número único compartido, con tope).
             const dec = await tx.inventory.updateMany({
               where: {
                 id: variant.inventoryId,
@@ -1450,7 +1487,15 @@ export class EcommerceService {
                 `Stock insuficiente para ${variant.inventory.name}. Se agotó mientras comprabas.`,
               );
             }
+          } else if (canBackorder) {
+            // Backorder: descuenta el stock real SIN tope (puede quedar negativo =
+            // lo que falta surtir). Nunca bloquea la venta.
+            await tx.inventoryVariant.update({
+              where: { id: variant.id },
+              data: { stock: { decrement: item.quantity } },
+            });
           } else {
+            // Stock real con tope atómico (sin sobreventa).
             const decremented = await tx.inventoryVariant.updateMany({
               where: { id: variant.id, stock: { gte: item.quantity } },
               data: { stock: { decrement: item.quantity } },

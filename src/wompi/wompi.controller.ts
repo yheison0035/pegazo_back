@@ -208,6 +208,8 @@ export class WompiController {
                   name: true,
                   // Bucket virtual de la tienda online (ver Inventory.onlineStock).
                   onlineStock: true,
+                  // "Seguir vendiendo sin stock" (backorder).
+                  allowBackorder: true,
                 },
               },
             },
@@ -243,6 +245,16 @@ export class WompiController {
           if (dec.count === 0) {
             sinStock.push(inv?.name || 'producto');
           }
+          continue;
+        }
+        // Sin bucket: stock REAL. Con backorder se descuenta SIN tope (puede
+        // quedar negativo = lo que falta surtir) y nunca se marca sin stock; el
+        // pago ya está aprobado, así que la venta no se bloquea.
+        if (inv?.allowBackorder === true) {
+          await db.inventoryVariant.update({
+            where: { id: it.inventoryVariantId },
+            data: { stock: { decrement: it.quantity } },
+          });
           continue;
         }
         const dec = await db.inventoryVariant.updateMany({

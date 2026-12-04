@@ -80,6 +80,12 @@ export class UpdateInventoryDto {
   @IsBoolean()
   trackStock?: boolean;
 
+  // "Seguir vendiendo sin stock" (backorder, como Shopify). Si true, la tienda
+  // online sigue vendiendo aunque el stock real llegue a 0.
+  @IsOptional()
+  @IsBoolean()
+  allowBackorder?: boolean;
+
   @IsOptional()
   @IsString()
   expiryDate?: string;

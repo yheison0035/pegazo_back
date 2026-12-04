@@ -1247,6 +1247,7 @@ export class InventoryService {
           unit: unitCode,
           ...(unitId ? { unitOfMeasure: { connect: { id: unitId } } } : {}),
           trackStock: dto.trackStock ?? true,
+          allowBackorder: dto.allowBackorder ?? false,
           ...(dto.expiryDate ? { expiryDate: new Date(dto.expiryDate) } : {}),
           ...(dto.lot !== undefined && { lot: dto.lot || null }),
           slug,
@@ -1870,6 +1871,9 @@ export class InventoryService {
         ...(dto.minStock !== undefined && { minStock: dto.minStock }),
         ...(dto.unit !== undefined && { unit: dto.unit }),
         ...(dto.trackStock !== undefined && { trackStock: dto.trackStock }),
+        ...(dto.allowBackorder !== undefined && {
+          allowBackorder: dto.allowBackorder,
+        }),
         ...(dto.expiryDate !== undefined && {
           expiryDate: dto.expiryDate ? new Date(dto.expiryDate) : null,
         }),
