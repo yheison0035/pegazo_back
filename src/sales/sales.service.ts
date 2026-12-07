@@ -2594,6 +2594,16 @@ export class SalesService {
       .map(([name, total]) => ({ name, total }))
       .sort((a, b) => b.total - a.total);
 
+    // DINERO RECIBIDO en el rango (base caja): contado + abonos/iniciales de
+    // separe/crédito/fiado recibidos en el rango, cualquier método. Distinto de
+    // "total" (facturación), que excluye apartados y cuenta el crédito completo.
+    const receivedEntries = await getReceivedEntries(this.prisma, {
+      companyId: user.companyId,
+      localFilter: { localId: Number(localId) },
+      start,
+      end,
+    });
+
     return {
       success: true,
       data: {
@@ -2606,6 +2616,10 @@ export class SalesService {
         },
         methods: methodsMap,
         daily,
+        received: {
+          total: sumReceived(receivedEntries),
+          byMethod: receivedByMethodMap(receivedEntries),
+        },
       },
     };
   }
