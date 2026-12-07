@@ -4,6 +4,11 @@ import { PrismaService } from '../prisma.service';
 import { PlanLimitsService } from '@/common/plan-limits.service';
 import { getAccessibleLocalIds } from '@/common/access-locals.util';
 import { usesAppointments } from '@/common/effective-modules.util';
+import {
+  getReceivedEntries,
+  sumReceived,
+  byMethod as receivedByMethod,
+} from '@/common/money-received.util';
 
 const TZ = 'America/Bogota';
 const CONSUMIDOR_FINAL = '222222222222';
@@ -433,6 +438,24 @@ export class StatisticsService {
       .filter((r) => r.total > 0)
       .sort((a, b) => b.total - a.total);
 
+    // DINERO RECIBIDO HOY (base caja): lo que REALMENTE entró hoy — ventas de
+    // contado pagadas + abonos/cuotas iniciales recibidos hoy (plan separe,
+    // cuota inicial de crédito y abonos de fiado), de cualquier método. A
+    // diferencia de "ventas de hoy" (facturación cobrada), esto NO pierde la
+    // inicial de un separe/crédito ni la cuenta como venta antes de entregar.
+    const receivedEntries = await getReceivedEntries(this.prisma, {
+      companyId,
+      localFilter,
+      start,
+      end,
+    });
+    const receivedTotal = sumReceived(receivedEntries);
+    const receivedMethodMap = receivedByMethod(receivedEntries);
+    const receivedMethods = Object.entries(receivedMethodMap)
+      .map(([method, total]) => ({ method, total }))
+      .filter((r) => r.total > 0)
+      .sort((a, b) => b.total - a.total);
+
     const [localsCount, productsCount, servicesCount, salesEver] =
       await Promise.all([
         this.prisma.local.count({ where: { companyId } }),
@@ -649,6 +672,12 @@ export class StatisticsService {
           total: todayAgg._sum.totalAmount || 0,
           count: todayAgg._count._all,
           byMethod: todayByMethod,
+        },
+        // Dinero realmente recibido hoy (contado + abonos/iniciales de hoy),
+        // cualquier método. Complementa "today" (facturación cobrada).
+        received: {
+          total: receivedTotal,
+          byMethod: receivedMethods,
         },
         setup: {
           locals: localsCount,

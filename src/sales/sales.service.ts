@@ -23,6 +23,11 @@ import {
   InstallmentFrequency,
 } from '@prisma/client';
 import { buildCreditPlan, summarizeCredit } from './credit-plan.util';
+import {
+  getReceivedEntries,
+  sumReceived,
+  byMethod as receivedByMethodMap,
+} from '@/common/money-received.util';
 import { StockService } from '@/inventory/stock.service';
 import { PlanLimitsService } from '@/common/plan-limits.service';
 import { assertPeriodOpen } from '@/common/period-close.util';
@@ -2284,6 +2289,27 @@ export class SalesService {
       }))
       .sort((a, b) => b.total - a.total);
 
+    // DINERO RECIBIDO del día (base caja): lo que REALMENTE entró — ventas de
+    // contado pagadas + abonos/cuotas iniciales recibidos hoy (plan separe,
+    // cuota inicial de crédito y abonos de fiado), de cualquier método. Es una
+    // cifra DISTINTA de "total" (facturación): aquí sí aparece la inicial de un
+    // separe/crédito, y el crédito aporta solo lo abonado, no el total.
+    const receivedEntries = await getReceivedEntries(this.prisma, {
+      companyId: user.companyId,
+      localFilter: { localId: Number(localId) },
+      start,
+      end,
+    });
+    const receivedTotal = sumReceived(receivedEntries);
+    const receivedUsersMap: Record<string, number> = {};
+    for (const e of receivedEntries) {
+      receivedUsersMap[e.userName] =
+        (receivedUsersMap[e.userName] || 0) + e.amount;
+    }
+    const receivedUsers = Object.entries(receivedUsersMap)
+      .map(([name, total]) => ({ name, total: Math.round(total * 100) / 100 }))
+      .sort((a, b) => b.total - a.total);
+
     return {
       success: true,
       data: {
@@ -2294,6 +2320,12 @@ export class SalesService {
           users: usersSorted,
         },
         methods: methodsMap,
+        // Dinero realmente recibido en el día (contado + abonos/iniciales de hoy).
+        received: {
+          total: receivedTotal,
+          byMethod: receivedByMethodMap(receivedEntries),
+          users: receivedUsers,
+        },
       },
     };
   }
