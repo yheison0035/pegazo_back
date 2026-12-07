@@ -133,4 +133,74 @@ describe('money-received · getReceivedEntries', () => {
     const prisma = makePrisma([], []);
     expect(sumReceived(await getReceivedEntries(prisma, scope))).toBe(0);
   });
+
+  // Escenario real: un día con una venta NORMAL, un PLAN SEPARE y un CRÉDITO.
+  //  A — Contado $100.000 efectivo (PAGADA, sin abonos).
+  //  B — Plan separe total $300.000, inicial $50.000 transferencia (NO es PAGADA;
+  //      solo su inicial es un abono).
+  //  C — Crédito total $200.000, cuota inicial $80.000 efectivo (FIADO; su inicial
+  //      es un abono).
+  // Dinero recibido = 100.000 + 50.000 + 80.000 = 230.000 (NO los totales de B/C).
+  it('día mixto (normal + separe + crédito): recibido = contado + iniciales', async () => {
+    const prisma = makePrisma(
+      [
+        // Solo la venta de CONTADO llega como PAGADA sin abonos.
+        {
+          id: 1,
+          totalAmount: 100000,
+          paymentMethod: 'EFECTIVO',
+          user: { name: 'Ana' },
+          payments: [],
+        },
+      ],
+      [
+        // Inicial del separe (venta B).
+        {
+          amount: 50000,
+          method: 'TRANSFERENCIA',
+          saleId: 2,
+          createdBy: { name: 'Ana' },
+          sale: { user: { name: 'Ana' } },
+        },
+        // Cuota inicial del crédito (venta C).
+        {
+          amount: 80000,
+          method: 'EFECTIVO',
+          saleId: 3,
+          createdBy: { name: 'Ana' },
+          sale: { user: { name: 'Ana' } },
+        },
+      ],
+    );
+    const entries = await getReceivedEntries(prisma, scope);
+
+    // Dinero recibido del día.
+    expect(sumReceived(entries)).toBe(230000);
+    // Por medio de pago: efectivo 100k (contado) + 80k (inicial crédito) = 180k.
+    const m = byMethod(entries);
+    expect(m.EFECTIVO).toBe(180000);
+    expect(m.TRANSFERENCIA).toBe(50000);
+    // Los totales de separe (300k) y crédito (200k) NO se cuentan como recibido.
+    expect(entries.some((e) => e.amount === 300000 || e.amount === 200000)).toBe(
+      false,
+    );
+  });
+
+  // Abono POSTERIOR de un separe: entra al dinero recibido del DÍA del abono.
+  it('abono posterior de separe cuenta el día en que se paga', async () => {
+    // Ese día no hubo ventas de contado; solo el abono del separe.
+    const prisma = makePrisma(
+      [],
+      [
+        {
+          amount: 70000,
+          method: 'EFECTIVO',
+          saleId: 2,
+          createdBy: { name: 'Ana' },
+          sale: { user: { name: 'Ana' } },
+        },
+      ],
+    );
+    expect(sumReceived(await getReceivedEntries(prisma, scope))).toBe(70000);
+  });
 });
