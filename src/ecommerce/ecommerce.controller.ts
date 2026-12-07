@@ -77,6 +77,13 @@ export class EcommerceController {
 
   @Public()
   @UseGuards(WebsiteGuard)
+  @Get('estrella')
+  getFeatured(@Website() website: WebsiteContext) {
+    return this.ecommerceService.getFeatured(10, website);
+  }
+
+  @Public()
+  @UseGuards(WebsiteGuard)
   @Get('catalog')
   getCatalog(@Query() query: any, @Website() website: WebsiteContext) {
     return this.ecommerceService.getProductsCatalog(

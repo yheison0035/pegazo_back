@@ -229,6 +229,23 @@ export class InventoryController {
     );
   }
 
+  // Sube media (imagen/video) para los BLOQUES DE USO de la tienda online y
+  // devuelve las URLs (se guardan luego en ecommerceContent.usage al editar).
+  @Roles('SUPER_ADMIN', 'ADMIN', 'RECEPCIONISTA')
+  @Post(':id/ecommerce-media')
+  @UseInterceptors(
+    FilesInterceptor('files', 10, {
+      limits: { fileSize: 25 * 1024 * 1024 }, // 25 MB
+    }),
+  )
+  uploadEcommerceMedia(
+    @Param('id', ParseIntPipe) id: number,
+    @UploadedFiles() files: Express.Multer.File[],
+    @Req() req,
+  ) {
+    return this.inventoryService.uploadEcommerceMedia(id, files, req.user);
+  }
+
   @Roles(
     'SUPER_ADMIN',
     'ADMIN', 'RECEPCIONISTA',

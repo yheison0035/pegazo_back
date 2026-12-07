@@ -19,6 +19,7 @@ import { RealtimeService } from '@/realtime/realtime.service';
 import { NotificationsService } from '@/notifications/notifications.service';
 import { PushService } from '@/push/push.service';
 import { IMAGE_ONLY_WHERE, firstImageUrl } from '@/common/media.util';
+import { sanitizeEcommerceContent } from './ecommerce-content.util';
 
 const SORT_OPTIONS = [
   { label: 'Precio: menor a mayor', value: 'price_asc' },
@@ -679,6 +680,60 @@ export class EcommerceService {
     };
   }
 
+  // PRODUCTOS ESTRELLA: los que el dueño marcó como destacados
+  // (ecommerceContent.featured = true) en la tienda online. Si ninguno está
+  // marcado, devuelve [] y la sección simplemente no se muestra.
+  async getFeatured(limit = 10, website: WebsiteContext) {
+    const { localId } = website;
+
+    const products = await this.prisma.inventory.findMany({
+      where: {
+        localId,
+        status: 'ACTIVO',
+        ecommerceContent: { path: ['featured'], equals: true },
+      },
+      orderBy: { updatedAt: 'desc' },
+      take: limit,
+      include: {
+        images: { orderBy: { position: 'asc' } },
+        variants: { where: { isActive: true } },
+        brand: true,
+        category: true,
+      },
+    });
+
+    return {
+      success: true,
+      data: products.map((product) => {
+        const { price, oldPrice, discount } = this.priceInfo(product);
+
+        const stock = this.displayStock(product);
+        const colors = this.displayColors(product);
+        const content = sanitizeEcommerceContent(product.ecommerceContent);
+
+        return {
+          id: product.id,
+          name: product.name,
+          slug: product.slug,
+          price,
+          unit: product.unit ?? 'UNIDAD',
+          trackStock: product.trackStock,
+          backorder: this.backorderActive(product),
+          oldPrice,
+          discount,
+          stock,
+          colors,
+          brand: product.brand?.name ?? null,
+          category: product.category?.name ?? null,
+          image: firstImageUrl(product.images),
+          images: product.images.map((img) => img.url),
+          // La tarjeta puede mostrar la garantía como gancho (opcional).
+          warranty: content?.warranty ?? null,
+        };
+      }),
+    };
+  }
+
   // Imprime los MÁS VENDIDOS (por unidades vendidas). Si no hay ventas
   // suficientes, completa con los demás productos activos para que la sección
   // siempre tenga contenido.
@@ -1071,6 +1126,9 @@ export class EcommerceService {
         gtin: product.barcode ?? null,
         features: product.features,
         specifications: product.specifications,
+        // Contenido enriquecido de la tienda (producto estrella, garantía,
+        // viñetas y bloques "cómo se usa"). Saneado; null si no hay nada.
+        content: sanitizeEcommerceContent(product.ecommerceContent),
       },
     };
   }

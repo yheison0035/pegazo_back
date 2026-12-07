@@ -8,7 +8,7 @@ import { PrismaService } from '@/prisma.service';
 import { CreateInventoryDto } from './dto/create-inventory.dto';
 import { UpdateInventoryDto } from './dto/update-inventory.dto';
 import { hasRole } from '@/common/role-check.util';
-import { InventoryVariant, Role, Status } from '@prisma/client';
+import { InventoryVariant, Prisma, Role, Status } from '@prisma/client';
 import { CloudinaryService } from '@/cloudinary/cloudinary.service';
 import { VariantsService } from './variants/variants.service';
 import {
@@ -28,6 +28,18 @@ import {
   cloudinaryResourceType,
   firstImageUrl,
 } from '@/common/media.util';
+import { sanitizeEcommerceContent } from '@/ecommerce/ecommerce-content.util';
+
+// Valor a escribir en la columna Json: el objeto saneado, o DbNull si quedó
+// vacío (Prisma no acepta `null` directo en columnas Json nullable).
+function ecommerceContentWrite(
+  input: any,
+): Prisma.InputJsonValue | typeof Prisma.DbNull {
+  const clean = sanitizeEcommerceContent(input);
+  return clean
+    ? (clean as unknown as Prisma.InputJsonValue)
+    : Prisma.DbNull;
+}
 
 @Injectable()
 export class InventoryService {
@@ -1259,6 +1271,7 @@ export class InventoryService {
           ...(unitId ? { unitOfMeasure: { connect: { id: unitId } } } : {}),
           trackStock: dto.trackStock ?? true,
           allowBackorder: dto.allowBackorder ?? false,
+          ecommerceContent: ecommerceContentWrite(dto.ecommerceContent),
           ...(dto.expiryDate ? { expiryDate: new Date(dto.expiryDate) } : {}),
           ...(dto.lot !== undefined && { lot: dto.lot || null }),
           slug,
@@ -1885,6 +1898,9 @@ export class InventoryService {
         ...(dto.allowBackorder !== undefined && {
           allowBackorder: dto.allowBackorder,
         }),
+        ...(dto.ecommerceContent !== undefined && {
+          ecommerceContent: ecommerceContentWrite(dto.ecommerceContent),
+        }),
         ...(dto.expiryDate !== undefined && {
           expiryDate: dto.expiryDate ? new Date(dto.expiryDate) : null,
         }),
@@ -2136,5 +2152,34 @@ export class InventoryService {
     }
 
     return { success: true, message: 'Imágenes sincronizadas' };
+  }
+
+  // Sube media (imágenes o videos cortos) para los BLOQUES DE USO de la tienda
+  // online y devuelve sus URLs. No crea filas de galería: las URLs se guardan
+  // dentro de Inventory.ecommerceContent.usage al editar el producto. Reutiliza
+  // Cloudinary (mismo pipeline que la galería).
+  async uploadEcommerceMedia(
+    inventoryId: number,
+    files: Express.Multer.File[],
+    user: any,
+  ) {
+    const product = await this.prisma.inventory.findFirst({
+      where: { id: inventoryId, companyId: user.companyId },
+      select: { id: true, category: { select: { name: true } } },
+    });
+    if (!product) throw new NotFoundException('Producto no encontrado');
+
+    const folder = `inventory/${product.category?.name || 'general'}/uso`;
+
+    const media: { url: string; type: 'image' | 'video' }[] = [];
+    for (const file of files || []) {
+      const { url } = await this.cloudinaryService.uploadImage(file, folder);
+      const type = String(file?.mimetype || '').startsWith('video/')
+        ? 'video'
+        : 'image';
+      media.push({ url, type });
+    }
+
+    return { success: true, data: media };
   }
 }

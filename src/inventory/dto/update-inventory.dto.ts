@@ -4,6 +4,7 @@ import {
   IsOptional,
   IsNumber,
   IsArray,
+  IsObject,
   ValidateNested,
   IsInt,
   Min,
@@ -85,6 +86,12 @@ export class UpdateInventoryDto {
   @IsOptional()
   @IsBoolean()
   allowBackorder?: boolean;
+
+  // Contenido enriquecido de la tienda online (producto estrella, garantía,
+  // viñetas y bloques de uso). Objeto libre; el servicio lo sanea. Opcional.
+  @IsOptional()
+  @IsObject()
+  ecommerceContent?: Record<string, any>;
 
   @IsOptional()
   @IsString()

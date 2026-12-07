@@ -950,6 +950,18 @@ model Inventory {
   // bucket "cantidad tienda online" fijado (ese bucket es un tope explícito).
   allowBackorder Boolean @default(false)
 
+  // Contenido enriquecido para la TIENDA ONLINE (editable, opcional). Si es null
+  // o vacío, la ficha online funciona EXACTAMENTE igual que hoy (no muestra nada
+  // extra). Estructura:
+  //   {
+  //     featured:  boolean,                      // "producto estrella" (sección destacada)
+  //     warranty:  string,                       // ej. "6 meses de garantía"
+  //     highlights: string[],                    // viñetas llamativas (para pauta)
+  //     usage: [{ type:'image'|'video', url, title?, text? }]  // bloques "cómo se usa"
+  //   }
+  // Disponible para cualquier empresa con tienda online; no se usa en el POS.
+  ecommerceContent Json?
+
   // Disponibilidad para la venta/menú (restaurante): un plato se marca "no
   // disponible" desde cocina/admin cuando se agota; sigue visible pero NO se
   // puede pedir, y el mesero lo ve inactivo en vivo. No borra ni inactiva el
