@@ -21,6 +21,7 @@ import { PushService } from '@/push/push.service';
 import { IMAGE_ONLY_WHERE, firstImageUrl } from '@/common/media.util';
 import { sanitizeEcommerceContent } from './ecommerce-content.util';
 import { reviewsConfig, isComponentEnabled } from '@/common/store-components.util';
+import { sanitizeCategorySeo } from '@/categories/category-seo.util';
 
 const SORT_OPTIONS = [
   { label: 'Precio: menor a mayor', value: 'price_asc' },
@@ -872,7 +873,11 @@ export class EcommerceService {
     };
 
     /** CATEGORY */
-    let categoryInfo: { name: string; description: string | null } | null = null;
+    let categoryInfo: {
+      name: string;
+      description: string | null;
+      seo?: any;
+    } | null = null;
 
     if (mode === 'category' && categorySlug) {
       // El slug de la URL se compara contra el slug del nombre de la categoría.
@@ -880,7 +885,7 @@ export class EcommerceService {
       // dejaba sin productos a toda categoría de tres o más palabras.)
       const categories = await this.prisma.category.findMany({
         where: { localId, status: 'ACTIVO' },
-        select: { id: true, name: true, description: true },
+        select: { id: true, name: true, description: true, seoContent: true },
       });
 
       const target = this.slugify(categorySlug);
@@ -894,6 +899,11 @@ export class EcommerceService {
           name: category.name,
           description: category.description ?? null,
         };
+        // Texto SEO solo si la plataforma habilitó el componente "categorySeo".
+        if (isComponentEnabled(website.company, 'categorySeo')) {
+          const seo = sanitizeCategorySeo(category.seoContent);
+          if (seo) categoryInfo.seo = seo;
+        }
       }
 
       if (!category) {
