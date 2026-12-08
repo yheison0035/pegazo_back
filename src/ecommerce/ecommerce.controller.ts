@@ -14,6 +14,9 @@ import {
 import type { Response } from 'express';
 import { EcommerceService } from './ecommerce.service';
 import { CustomerAuthService } from './customer-auth.service';
+import { StoreReviewsService } from '@/store-reviews/store-reviews.service';
+import { CreateReviewDto } from '@/store-reviews/dto/create-review.dto';
+import { reviewsConfig } from '@/common/store-components.util';
 import { Public } from '@/auth/decorators/public.decorator';
 import { CreateEcommerceOrderDto } from './dto/create-ecommerce-order.dto';
 import {
@@ -38,6 +41,7 @@ export class EcommerceController {
   constructor(
     private readonly ecommerceService: EcommerceService,
     private readonly customerAuth: CustomerAuthService,
+    private readonly storeReviews: StoreReviewsService,
   ) {}
 
   @Public()
@@ -142,6 +146,63 @@ export class EcommerceController {
       limit ? Number(limit) : 8,
       website,
     );
+  }
+
+  // ---- Reseñas (componente "reviews" de la tienda online) ----
+
+  // Reseñas APROBADAS de un producto (paginadas). Si el componente está apagado
+  // devuelve vacío, para que la tienda simplemente no muestre la sección.
+  @Public()
+  @UseGuards(WebsiteGuard)
+  @Get('product/:slug/reviews')
+  async getReviews(
+    @Param('slug') slug: string,
+    @Query('page') page: string,
+    @Query('pageSize') pageSize: string,
+    @Website() website: WebsiteContext,
+  ) {
+    const cfg = reviewsConfig(website.company);
+    if (!cfg.enabled) {
+      return { enabled: false, items: [], total: 0, summary: null, config: null };
+    }
+    const [list, summary] = await Promise.all([
+      this.storeReviews.listBySlug(
+        slug,
+        website,
+        Number(page) || 1,
+        Number(pageSize) || 10,
+      ),
+      this.storeReviews.summaryBySlug(slug, website),
+    ]);
+    return {
+      enabled: true,
+      ...list,
+      summary,
+      // Lo que la tienda necesita para pintar/condicionar el formulario.
+      config: {
+        requirePurchase: cfg.requirePurchase,
+        allowGuest: cfg.allowGuest,
+        autoApprove: cfg.autoApprove,
+      },
+    };
+  }
+
+  // Enviar una reseña. Público; si el cliente tiene sesión se enlaza su cuenta
+  // (y se marca "compra verificada" cuando compró el producto).
+  @Public()
+  @UseGuards(WebsiteGuard)
+  @Post('product/:slug/reviews')
+  async createReview(
+    @Param('slug') slug: string,
+    @Body() dto: CreateReviewDto,
+    @Website() website: WebsiteContext,
+    @Headers('authorization') authHeader?: string,
+  ) {
+    const customerId = await this.customerAuth.tryResolveCustomerId(
+      authHeader,
+      website.companyId,
+    );
+    return this.storeReviews.createPublic(slug, website, customerId, dto);
   }
 
   @Public()

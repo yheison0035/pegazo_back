@@ -358,16 +358,16 @@ model Company {
   selfRegistered Boolean @default(false)
 
   // Facturación / suscripción (control de la plataforma)
-  plan       String?
+  plan        String?
   // Modo de cobro: 'mensual' (mes a mes, se registra cada pago) o 'paquete'
   // (pagó varios meses por adelantado; se muestra "pago hasta").
-  billingMode String  @default("mensual")
-  paidUntil  DateTime? // fecha hasta la que la empresa está al día; si vence, se auto-suspende
-  startDate  DateTime? // fecha en que la empresa empezó con nosotros (si null, se usa createdAt)
-  couponCode String? // cupón de descuento con el que se registró (informativo)
+  billingMode String    @default("mensual")
+  paidUntil   DateTime? // fecha hasta la que la empresa está al día; si vence, se auto-suspende
+  startDate   DateTime? // fecha en que la empresa empezó con nosotros (si null, se usa createdAt)
+  couponCode  String? // cupón de descuento con el que se registró (informativo)
   // Día del mes en que le toca pagar (1-31, ej. paga cada 22). Informativo para
   // el modal de pago; la fecha de vencimiento efectiva sigue siendo paidUntil.
-  paymentDay Int?
+  paymentDay  Int?
 
   // Control MANUAL de módulos por empresa (superplatform). Si tiene valores,
   // manda sobre el plan: el cliente solo ve/usa los módulos de esta lista.
@@ -401,21 +401,21 @@ model Company {
   driveParentFolderId String?
   // Página pública /booking/:slug (citas o catálogo según el tipo). Se muestra
   // solo si la empresa tiene slug; super platform puede apagarla con este flag.
-  publicPageEnabled Boolean @default(true)
-  websiteName    String?
-  favicon        String?
-  theme          String  @default("default")
-  fontFamily     String? // tipografía de la tienda (clave, no la fuente completa)
-  primaryColor   String?
-  secondaryColor String?
-  accentColor    String?
-  ctaColor       String? // color de los botones de compra
+  publicPageEnabled   Boolean @default(true)
+  websiteName         String?
+  favicon             String?
+  theme               String  @default("default")
+  fontFamily          String? // tipografía de la tienda (clave, no la fuente completa)
+  primaryColor        String?
+  secondaryColor      String?
+  accentColor         String?
+  ctaColor            String? // color de los botones de compra
   // Override por empresa del look de la página pública de citas (/booking/:slug).
   // { skin?: 'dark'|'light'|'classic', accent?: hex, tagline?, subtitle?,
   //   heroImage?, whatsapp? }. El default sale del tipo de negocio.
-  bookingConfig  Json?
-  heroTitle      String?
-  heroSubtitle   String?
+  bookingConfig       Json?
+  heroTitle           String?
+  heroSubtitle        String?
 
   // Métodos de pago que el dueño acepta en SU tienda online. Códigos:
   //   COD    = pago contra entrega
@@ -433,6 +433,16 @@ model Company {
   // cuando es true, la tienda OCULTA los tipos de envío/transportadoras en el
   // checkout y cobra $0 de envío (el precio del producto ya lo incluye).
   storeShipping Json?
+
+  // COMPONENTES de la TIENDA ONLINE (niveles comercializables: sencilla / media /
+  // pro). Mapa { [clave]: { enabled: boolean, ...config } } que la plataforma
+  // (SUPER_PLATFORM) enciende/apaga por negocio en «Tienda online → Componentes»
+  // para cobrar según lo que el cliente use. null/clave ausente = componente
+  // APAGADO (comportamiento legado: ninguna tienda tenía estos extras). Claves:
+  //   reviews: { enabled, autoApprove?, requirePurchase?, allowGuest? }
+  //     reseñas con estrellas en la ficha (AggregateRating para Google).
+  // Pensado para crecer: faq, categoryContent, blog, relatedProducts, etc.
+  storeComponents Json?
 
   // % de descuento por pagar EN LÍNEA (Wompi) en la tienda online. 0 = sin
   // descuento (default, no afecta tiendas ya activas). Incentiva el prepago
@@ -469,13 +479,13 @@ model Company {
   // pedidos de la tienda online con su marca/numero. Si no esta configurado, el
   // pedido se confirma solo por correo. whatsappToken se omite globalmente en
   // las respuestas (igual que mailPassword) via prisma.service.ts.
-  whatsappToken         String?
-  whatsappPhoneId       String?
-  whatsappOrderTemplate String?
+  whatsappToken             String?
+  whatsappPhoneId           String?
+  whatsappOrderTemplate     String?
   // Plantilla OPCIONAL de "acuse": cuando el cliente confirma su pedido, se le
   // avisa por WhatsApp que ya quedó confirmado (para que no lo confirme 2 veces).
   whatsappConfirmedTemplate String?
-  whatsappLang          String? @default("es")
+  whatsappLang              String? @default("es")
 
   //////////////////////////////////////////////////
 
@@ -491,17 +501,18 @@ model Company {
   websiteSetting      WebsiteSetting?
   mesas               Mesa[]
   comandas            Comanda[]
+  storeReviews        StoreReview[]           @relation("CompanyStoreReviews")
   salePayments        SalePayment[]
-  inventory           Inventory[]          @relation("CompanyInventory")
-  stockChangeRequests StockChangeRequest[] @relation("CompanyStockRequests")
-  notifications       Notification[]       @relation("CompanyNotifications")
-  supportMessages     SupportMessage[]     @relation("CompanySupport")
-  assets              Asset[]              @relation("CompanyAssets")
-  ledgerAccounts      LedgerAccount[]      @relation("CompanyLedgerAccounts")
-  accountants         AccountantCompany[]  @relation("CompanyAccountants")
-  journalEntries      JournalEntry[]       @relation("CompanyJournalEntries")
-  parties             Party[]              @relation("CompanyParties")
-  taxYears            CompanyTaxYear[]     @relation("CompanyTaxYears")
+  inventory           Inventory[]             @relation("CompanyInventory")
+  stockChangeRequests StockChangeRequest[]    @relation("CompanyStockRequests")
+  notifications       Notification[]          @relation("CompanyNotifications")
+  supportMessages     SupportMessage[]        @relation("CompanySupport")
+  assets              Asset[]                 @relation("CompanyAssets")
+  ledgerAccounts      LedgerAccount[]         @relation("CompanyLedgerAccounts")
+  accountants         AccountantCompany[]     @relation("CompanyAccountants")
+  journalEntries      JournalEntry[]          @relation("CompanyJournalEntries")
+  parties             Party[]                 @relation("CompanyParties")
+  taxYears            CompanyTaxYear[]        @relation("CompanyTaxYears")
   cashRegisters       CashRegister[]
   purchases           Purchase[]
   quotes              Quote[]
@@ -614,8 +625,8 @@ model User {
   // Comisiones del empleado (porcentaje 0–100). NULL = sin configurar: no se
   // calcula ganancia y se avisa al administrador. Aplica a cualquier empleado
   // que preste servicios o venda productos (dinámico, no solo barberos).
-  commissionServiceRate Decimal? @db.Decimal(5, 2) // % por servicios/cortes
-  commissionProductRate Decimal? @db.Decimal(5, 2) // % por productos
+  commissionServiceRate    Decimal? @db.Decimal(5, 2) // % por servicios/cortes
+  commissionProductRate    Decimal? @db.Decimal(5, 2) // % por productos
   // Préstamos (FINANCIERA): % de comisión del COBRADOR sobre lo que recauda.
   commissionCollectionRate Decimal? @db.Decimal(5, 2)
 
@@ -655,12 +666,12 @@ model User {
   notifications        Notification[]       @relation("UserNotifications")
 
   // Préstamos (FINANCIERA)
-  loansCreated         Loan[]                  @relation("LoanCreatedBy")
-  loansApproved        Loan[]                  @relation("LoanApprovedBy")
-  loansDisbursed       Loan[]                  @relation("LoanDisbursedBy")
-  loansAsCollector     Loan[]                  @relation("LoanCollector")
-  loanPayments         LoanPayment[]           @relation("LoanPaymentCreatedBy")
-  loanPaymentsAnnulled LoanPayment[]           @relation("LoanPaymentAnnulledBy")
+  loansCreated              Loan[]                  @relation("LoanCreatedBy")
+  loansApproved             Loan[]                  @relation("LoanApprovedBy")
+  loansDisbursed            Loan[]                  @relation("LoanDisbursedBy")
+  loansAsCollector          Loan[]                  @relation("LoanCollector")
+  loanPayments              LoanPayment[]           @relation("LoanPaymentCreatedBy")
+  loanPaymentsAnnulled      LoanPayment[]           @relation("LoanPaymentAnnulledBy")
   creditProfilesAsCollector CustomerCreditProfile[] @relation("CreditProfileCollector")
 
   createdAt DateTime @default(now())
@@ -733,12 +744,12 @@ model Customer {
   companyId Int
   company   Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
 
-  sales        Sale[]        @relation("CustomerSales")
-  appointments Appointment[]
-  quotes       Quote[]
-  memberships  Membership[]  @relation("CustomerMemberships")
+  sales         Sale[]                 @relation("CustomerSales")
+  appointments  Appointment[]
+  quotes        Quote[]
+  memberships   Membership[]           @relation("CustomerMemberships")
   creditProfile CustomerCreditProfile?
-  loans         Loan[]        @relation("CustomerLoans")
+  loans         Loan[]                 @relation("CustomerLoans")
 
   // Perfil(es) de la tienda online (datos de envío/facturación) enlazados a
   // este cliente del CRM.
@@ -749,6 +760,9 @@ model Customer {
 
   // Direcciones guardadas por el cliente para reutilizarlas en el checkout.
   addresses CustomerAddress[] @relation("CustomerAddresses")
+
+  // Reseñas que dejó el cliente en la tienda online.
+  storeReviews StoreReview[] @relation("CustomerStoreReviews")
 
   // Segmento/etiqueta administrable del cliente (mayorista, VIP…), opcional.
   segmentId Int?
@@ -797,27 +811,27 @@ model Provider {
 //////////////////////////////////////////////////
 
 model Local {
-  id         Int     @id @default(autoincrement())
-  name       String
-  address    String?
-  department String?
-  city       String?
-  phone      String?
+  id            Int     @id @default(autoincrement())
+  name          String
+  address       String?
+  department    String?
+  city          String?
+  phone         String?
   // Marca/datos propios del local que alimentan facturas y correos cuando la
   // empresa tiene MÁS de una sede. Si están vacíos, se cae a los de la empresa.
   // Con una sola sede, siempre se usan los datos de la empresa registrada.
-  logo       String?
-  nit        String?
-  email      String?
+  logo          String?
+  nit           String?
+  email         String?
   // Apariencia del panel POR LOCAL (color y tipografía). Null = hereda la de la
   // empresa. Cada sede es independiente: cambiar la de una no afecta a otra.
-  crmTheme   String?
-  crmFont    String?
+  crmTheme      String?
+  crmFont       String?
   // Ancho de la impresora POS de ESTA sede (mm): 58 u 80. Cada local puede tener
   // una impresora distinta; la factura impresa se ajusta a este ancho (1:1, sin
   // escalar) para que salga nítida en cualquier impresora.
-  posPaperWidth Int @default(80)
-  status     Status  @default(ACTIVO)
+  posPaperWidth Int     @default(80)
+  status        Status  @default(ACTIVO)
 
   managerId Int?
   manager   User? @relation("LocalManager", fields: [managerId], references: [id])
@@ -917,7 +931,7 @@ model Inventory {
   // tienda MUESTRA y VENDE contra esta cantidad y al comprar se descuenta ESTA
   // (no el stock real): así el dueño "juega" con la disponibilidad online sin
   // tocar el inventario físico. Solo aplica si la empresa tiene tienda (dominio).
-  onlineStock        Int?
+  onlineStock Int?
 
   // Carpeta de Google Drive del producto (para subir fotos/videos). Cada
   // producto se conecta a su carpeta; el cliente abre el link y sube ahí, y la
@@ -1007,6 +1021,9 @@ model Inventory {
   // Clientes de la tienda online que marcaron este producto como favorito.
   favoritedBy CustomerFavorite[] @relation("InventoryFavorites")
 
+  // Reseñas (estrellas) de la tienda online para este producto.
+  reviews StoreReview[] @relation("InventoryReviews")
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -1035,14 +1052,57 @@ model CustomerFavorite {
   @@index([inventoryId])
 }
 
+// Reseñas (estrellas) de la TIENDA ONLINE. Es un COMPONENTE comercializable:
+// solo opera si la empresa tiene encendido storeComponents.reviews. El dueño las
+// modera en el CRM (PENDIENTE → APROBADA/RECHAZADA); solo las APROBADAS se
+// muestran en la tienda y alimentan el AggregateRating de Google. Pueden dejarlas
+// clientes con sesión (se enlazan a su Customer y, si compraron el producto, se
+// marcan verifiedPurchase) o invitados (según la config del componente).
+model StoreReview {
+  id          Int       @id @default(autoincrement())
+  companyId   Int
+  company     Company   @relation("CompanyStoreReviews", fields: [companyId], references: [id], onDelete: Cascade)
+  inventoryId Int
+  inventory   Inventory @relation("InventoryReviews", fields: [inventoryId], references: [id], onDelete: Cascade)
+
+  // Cliente autor (si dejó la reseña con sesión). null = invitado.
+  customerId Int?
+  customer   Customer? @relation("CustomerStoreReviews", fields: [customerId], references: [id], onDelete: SetNull)
+
+  authorName  String
+  // Correo opcional del autor (para contacto/antiduplicados; nunca se muestra).
+  authorEmail String?
+  rating      Int // 1..5
+  title       String?
+  comment     String
+
+  // PENDIENTE | APROBADA | RECHAZADA
+  status           String  @default("PENDIENTE")
+  // El autor compró este producto (pedido enlazado a su cuenta). Da el sello
+  // "Compra verificada" y más peso/confianza.
+  verifiedPurchase Boolean @default(false)
+
+  // Respuesta pública del dueño (opcional), visible bajo la reseña.
+  reply     String?
+  repliedAt DateTime?
+
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+  approvedAt DateTime?
+
+  @@index([companyId])
+  @@index([inventoryId, status])
+  @@index([status])
+}
+
 // Direcciones guardadas del cliente de la tienda online. Mismo formato que la
 // tarjeta "Dirección de entrega" del checkout (departamento, ciudad, barrio,
 // dirección armada y referencias). El cliente puede tener varias y marcar una
 // como predeterminada para cargarla al comprar.
 model CustomerAddress {
-  id            Int      @id @default(autoincrement())
-  customerId    Int
-  customer      Customer @relation("CustomerAddresses", fields: [customerId], references: [id], onDelete: Cascade)
+  id         Int      @id @default(autoincrement())
+  customerId Int
+  customer   Customer @relation("CustomerAddresses", fields: [customerId], references: [id], onDelete: Cascade)
 
   // Alias para distinguirlas (ej. "Casa", "Trabajo"). Opcional.
   label         String?
@@ -1053,7 +1113,7 @@ model CustomerAddress {
   address       String
   // Referencias para llegar (opcional).
   addressDetail String?
-  isDefault     Boolean  @default(false)
+  isDefault     Boolean @default(false)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -1062,17 +1122,17 @@ model CustomerAddress {
 }
 
 model InventoryVariant {
-  id       Int     @id @default(autoincrement())
-  sequence Int     @unique @default(autoincrement())
-  color    String
-  size     String? // talla (ropa/calzado); opcional
-  stock    Float   @default(0) // admite decimales para venta por peso (kg)
+  id          Int     @id @default(autoincrement())
+  sequence    Int     @unique @default(autoincrement())
+  color       String
+  size        String? // talla (ropa/calzado); opcional
+  stock       Float   @default(0) // admite decimales para venta por peso (kg)
   // Cantidad VIRTUAL que la tienda online muestra/vende para ESTA variante
   // (color). Null = esta variante no tiene bucket propio; cae al bucket del
   // producto (Inventory.onlineStock) o, si tampoco, al stock real. Permite
   // editar el stock online POR COLOR desde la tabla de inventario.
   onlineStock Float? // bucket virtual por color (independiente del stock real)
-  sku      String  @unique
+  sku         String  @unique
 
   isActive Boolean @default(true)
 
@@ -1093,16 +1153,16 @@ model InventoryVariant {
 // rastro auditable de quién pidió bajar qué, cuánto y por qué. Aplica a todos
 // los tipos de negocio.
 model StockChangeRequest {
-  id           Int       @id @default(autoincrement())
-  companyId    Int
-  inventoryId  Int
-  status       String    @default("PENDING") // PENDING | APPROVED | REJECTED
-  reason       String // motivo obligatorio del solicitante
-  decisionNote String? // nota opcional del dueño/admin al aprobar o rechazar
+  id            Int       @id @default(autoincrement())
+  companyId     Int
+  inventoryId   Int
+  status        String    @default("PENDING") // PENDING | APPROVED | REJECTED
+  reason        String // motivo obligatorio del solicitante
+  decisionNote  String? // nota opcional del dueño/admin al aprobar o rechazar
   // Detalle por variante: [{ variantId, sku, label, currentStock, requestedStock, delta }]
-  lines        Json
+  lines         Json
   // Bandera para el contador/campana del aprobador (dueño/admin).
-  seen         Boolean   @default(false)
+  seen          Boolean   @default(false)
   requestedById Int
   decidedById   Int?
   decidedAt     DateTime?
@@ -1254,21 +1314,21 @@ model TaxParameter {
 // contador puede sobreescribirlos y cargar patrimonio, consumos y consignaciones
 // (que Pegazo no siempre conoce, sobre todo en empresas "solo contabilidad").
 model CompanyTaxYear {
-  id                    Int      @id @default(autoincrement())
-  companyId             Int
-  company               Company  @relation("CompanyTaxYears", fields: [companyId], references: [id], onDelete: Cascade)
-  year                  Int
-  ingresosBrutosOverride Int?    // null = usar las ventas del año calculadas
-  patrimonioBruto       Int      @default(0)
-  consumosTarjeta       Int      @default(0)
-  compras               Int      @default(0)
-  consignaciones        Int      @default(0)
+  id                     Int      @id @default(autoincrement())
+  companyId              Int
+  company                Company  @relation("CompanyTaxYears", fields: [companyId], references: [id], onDelete: Cascade)
+  year                   Int
+  ingresosBrutosOverride Int? // null = usar las ventas del año calculadas
+  patrimonioBruto        Int      @default(0)
+  consumosTarjeta        Int      @default(0)
+  compras                Int      @default(0)
+  consignaciones         Int      @default(0)
   // Lo que le retuvieron al negocio y el anticipo pagado: se descuentan del
   // impuesto de renta estimado (saldo a pagar / a favor).
-  retencionesAFavor     Int      @default(0)
-  anticipoRenta         Int      @default(0)
-  createdAt             DateTime @default(now())
-  updatedAt            DateTime @updatedAt
+  retencionesAFavor      Int      @default(0)
+  anticipoRenta          Int      @default(0)
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
 
   @@unique([companyId, year])
 }
@@ -1276,15 +1336,15 @@ model CompanyTaxYear {
 // Contador: identidad INDEPENDIENTE (no pertenece a ninguna empresa). Se
 // registra por su cuenta desde el login. Su llave única enlaza empresas a él.
 model Accountant {
-  id           Int      @id @default(autoincrement())
-  name         String
-  email        String   @unique
-  password     String
-  phone        String?
-  accountantKey String  @unique // llave única (copiar/QR) para que el dueño lo enlace
-  status       String   @default("ACTIVO")
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  id            Int      @id @default(autoincrement())
+  name          String
+  email         String   @unique
+  password      String
+  phone         String?
+  accountantKey String   @unique // llave única (copiar/QR) para que el dueño lo enlace
+  status        String   @default("ACTIVO")
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
 
   companies AccountantCompany[] @relation("AccountantLinks")
 }
@@ -1753,15 +1813,15 @@ model Sale {
   // Plan de crédito (fiado por cuotas). Solo se llena cuando la venta es a
   // crédito y se pacta un número de cuotas. El cronograma vive en SaleInstallment;
   // aquí se guardan los términos pactados para no recalcularlos.
-  creditFrequency        InstallmentFrequency? // periodicidad de las cuotas
+  creditFrequency         InstallmentFrequency? // periodicidad de las cuotas
   creditInstallmentsCount Int? // número de cuotas pactadas
-  creditInterestPercent  Decimal? @db.Decimal(6, 2) // % de recargo/financiación
-  creditInterestAmount   Decimal? @db.Decimal(14, 2) // recargo ya calculado (pesos)
-  creditDownPayment      Decimal? @db.Decimal(14, 2) // cuota inicial entregada
-  creditStartDate        DateTime? // fecha de la primera cuota
+  creditInterestPercent   Decimal?              @db.Decimal(6, 2) // % de recargo/financiación
+  creditInterestAmount    Decimal?              @db.Decimal(14, 2) // recargo ya calculado (pesos)
+  creditDownPayment       Decimal?              @db.Decimal(14, 2) // cuota inicial entregada
+  creditStartDate         DateTime? // fecha de la primera cuota
   // Última vez que se le envió al cliente un recordatorio de pago (automático o
   // manual). Sirve para no repetir el aviso a diario; null = nunca se recordó.
-  creditReminderSentAt   DateTime?
+  creditReminderSentAt    DateTime?
 
   // Vínculo con la factura electrónica DIAN (Pegazo Fiscal API). Permite ver el
   // estado fiscal de la venta y anular+reemitir corregida.
@@ -1770,7 +1830,7 @@ model Sale {
   eInvoiceStatus String? // BORRADOR | FIRMADO | ENVIADO | ACEPTADO | RECHAZADO | ANULADA
   // Venta sin comisión para el empleado (ej. corte de cortesía / mal aplicado):
   // no le genera comisión, aunque siga contando el total de la venta.
-  noCommission  Boolean       @default(false)
+  noCommission   Boolean @default(false)
 
   source              OrderSource @default(CRM)
   ecommerceCustomerId Int?
@@ -1820,7 +1880,7 @@ model Sale {
 
   cashMovements CashMovement[]
   returns       Return[]
-  payments      SalePayment[]  @relation("SalePayments")
+  payments      SalePayment[]     @relation("SalePayments")
   installments  SaleInstallment[] @relation("SaleInstallments")
 
   createdAt DateTime @default(now())
@@ -1865,10 +1925,10 @@ model SalePayment {
 // vencimiento y su monto. El pagado/pendiente de cada cuota se DERIVA de los
 // abonos (SalePayment) de la venta, así que aquí no se muta por cada abono.
 model SaleInstallment {
-  id        Int      @id @default(autoincrement())
-  number    Int // número de cuota (1..N)
-  dueDate   DateTime // fecha de vencimiento de la cuota
-  amount    Decimal  @db.Decimal(14, 2) // monto pactado de la cuota
+  id      Int      @id @default(autoincrement())
+  number  Int // número de cuota (1..N)
+  dueDate DateTime // fecha de vencimiento de la cuota
+  amount  Decimal  @db.Decimal(14, 2) // monto pactado de la cuota
 
   saleId    Int
   companyId Int
@@ -2894,34 +2954,34 @@ model Loan {
   status LoanStatus @default(DESEMBOLSADO)
 
   // Términos pactados (snapshot: no cambian si luego cambia el producto/cliente)
-  principal    Decimal          @db.Decimal(14, 2)
-  interestRate Decimal          @db.Decimal(7, 3) // % mensual
-  moraRate     Decimal          @db.Decimal(7, 3) // % mensual
-  graceDays    Int              @default(0)
-  frequency    LoanFrequency
-  amortization LoanAmortization @default(SIMPLE)
-  termCount    Int
-  roundTo      Int              @default(1)
-  rateSource   String? // LOAN | CUSTOMER | PRODUCT | COMPANY
-  totalInterest Decimal         @db.Decimal(14, 2)
-  totalAmount   Decimal         @db.Decimal(14, 2) // principal + totalInterest
+  principal     Decimal          @db.Decimal(14, 2)
+  interestRate  Decimal          @db.Decimal(7, 3) // % mensual
+  moraRate      Decimal          @db.Decimal(7, 3) // % mensual
+  graceDays     Int              @default(0)
+  frequency     LoanFrequency
+  amortization  LoanAmortization @default(SIMPLE)
+  termCount     Int
+  roundTo       Int              @default(1)
+  rateSource    String? // LOAN | CUSTOMER | PRODUCT | COMPANY
+  totalInterest Decimal          @db.Decimal(14, 2)
+  totalAmount   Decimal          @db.Decimal(14, 2) // principal + totalInterest
 
   // Ciclo de vida
-  requestedAt        DateTime       @default(now())
-  approvedAt         DateTime?
-  approvedById       Int?
-  approvedBy         User?          @relation("LoanApprovedBy", fields: [approvedById], references: [id], onDelete: SetNull)
-  disbursedAt        DateTime?
-  disbursedById      Int?
-  disbursedBy        User?          @relation("LoanDisbursedBy", fields: [disbursedById], references: [id], onDelete: SetNull)
-  disbursementMethod PaymentMethod?
+  requestedAt                DateTime       @default(now())
+  approvedAt                 DateTime?
+  approvedById               Int?
+  approvedBy                 User?          @relation("LoanApprovedBy", fields: [approvedById], references: [id], onDelete: SetNull)
+  disbursedAt                DateTime?
+  disbursedById              Int?
+  disbursedBy                User?          @relation("LoanDisbursedBy", fields: [disbursedById], references: [id], onDelete: SetNull)
+  disbursementMethod         PaymentMethod?
   disbursementCashMovementId Int? // movimiento de caja (EGRESO) del desembolso
-  firstDueDate       DateTime
-  paidAt             DateTime?
-  reminderSentAt     DateTime? // último recordatorio de cuota enviado al cliente (antispam)
-  cancelledAt        DateTime?
-  cancelReason       String?
-  notes              String?
+  firstDueDate               DateTime
+  paidAt                     DateTime?
+  reminderSentAt             DateTime? // último recordatorio de cuota enviado al cliente (antispam)
+  cancelledAt                DateTime?
+  cancelReason               String?
+  notes                      String?
 
   refinancedFromId Int?
   refinancedFrom   Loan?  @relation("LoanRefinance", fields: [refinancedFromId], references: [id], onDelete: SetNull)
@@ -2962,14 +3022,14 @@ model Loan {
 // Cuota del plan: capital + interés pactados y lo pagado de cada componente.
 // La mora NO se guarda (se calcula a hoy); solo se guarda la mora ya cobrada.
 model LoanInstallment {
-  id           Int      @id @default(autoincrement())
+  id           Int       @id @default(autoincrement())
   number       Int
   dueDate      DateTime
-  capital      Decimal  @db.Decimal(14, 2)
-  interest     Decimal  @db.Decimal(14, 2)
-  capitalPaid  Decimal  @default(0) @db.Decimal(14, 2)
-  interestPaid Decimal  @default(0) @db.Decimal(14, 2)
-  moraPaid     Decimal  @default(0) @db.Decimal(14, 2)
+  capital      Decimal   @db.Decimal(14, 2)
+  interest     Decimal   @db.Decimal(14, 2)
+  capitalPaid  Decimal   @default(0) @db.Decimal(14, 2)
+  interestPaid Decimal   @default(0) @db.Decimal(14, 2)
+  moraPaid     Decimal   @default(0) @db.Decimal(14, 2)
   paidAt       DateTime?
 
   loanId    Int

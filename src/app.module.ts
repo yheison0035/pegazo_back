@@ -40,6 +40,7 @@ import { PlatformPlansModule } from './platform-plans/platform-plans.module';
 import { VariantsModule } from './inventory/variants/variants.module';
 import { EnumsModule } from './enums/enums.module';
 import { EcommerceModule } from './ecommerce/ecommerce.module';
+import { StoreReviewsModule } from './store-reviews/store-reviews.module';
 import { WompiModule } from './wompi/wompi.module';
 import { CompaniesModule } from './companies/companies.module';
 import { ServicesModule } from './services/services.module';
@@ -115,6 +116,7 @@ import { VersionModule } from './version/version.module';
     VariantsModule,
     EnumsModule,
     EcommerceModule,
+    StoreReviewsModule,
     WompiModule,
     CompaniesModule,
     ServicesModule,

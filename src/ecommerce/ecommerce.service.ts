@@ -20,6 +20,7 @@ import { NotificationsService } from '@/notifications/notifications.service';
 import { PushService } from '@/push/push.service';
 import { IMAGE_ONLY_WHERE, firstImageUrl } from '@/common/media.util';
 import { sanitizeEcommerceContent } from './ecommerce-content.util';
+import { reviewsConfig } from '@/common/store-components.util';
 
 const SORT_OPTIONS = [
   { label: 'Precio: menor a mayor', value: 'price_asc' },
@@ -1111,12 +1112,32 @@ export class EcommerceService {
 
     const { price, oldPrice, discount } = this.priceInfo(product);
 
+    // Calificación agregada (solo si el componente de reseñas está encendido).
+    // Va en la misma respuesta para que la ficha pinte las estrellas y emita el
+    // AggregateRating en el HTML inicial, sin una petición extra.
+    let rating: { average: number; count: number } | null = null;
+    if (reviewsConfig(website.company).enabled) {
+      const agg = await this.prisma.storeReview.aggregate({
+        where: { inventoryId: product.id, status: 'APROBADA' },
+        _avg: { rating: true },
+        _count: { rating: true },
+      });
+      const count = agg._count.rating || 0;
+      if (count > 0) {
+        rating = {
+          average: Math.round((agg._avg.rating || 0) * 10) / 10,
+          count,
+        };
+      }
+    }
+
     return {
       success: true,
       data: {
         id: product.id,
         name: product.name,
         slug: product.slug,
+        rating,
         description: product.description,
         price,
           unit: product.unit ?? 'UNIDAD',

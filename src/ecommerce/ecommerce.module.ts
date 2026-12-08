@@ -10,10 +10,12 @@ import { MailService } from '@/mail/mail.service';
 import { WhatsappService } from '@/mail/whatsapp.service';
 import { PrismaService } from '@/prisma.service';
 import { WebsiteModule } from '@/modules/website/website.module';
+import { StoreReviewsModule } from '@/store-reviews/store-reviews.module';
 
 @Module({
   imports: [
     WebsiteModule,
+    StoreReviewsModule,
     JwtModule.registerAsync({
       imports: [ConfigModule],
       inject: [ConfigService],

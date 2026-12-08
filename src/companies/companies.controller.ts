@@ -114,6 +114,20 @@ export class CompaniesController {
     return this.service.update(id, dto, req.user);
   }
 
+  // Componentes de la tienda online (niveles): «Tienda online → Componentes».
+  @Get(':id/store-components')
+  getStoreComponents(@Param('id', ParseIntPipe) id: number) {
+    return this.service.getStoreComponents(id);
+  }
+
+  @Patch(':id/store-components')
+  updateStoreComponents(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: any,
+  ) {
+    return this.service.updateStoreComponents(id, dto);
+  }
+
   // Activar / desactivar empresa (suspensión por impago)
   @Patch(':id/status')
   setStatus(

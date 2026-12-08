@@ -380,6 +380,41 @@ export class CompaniesService {
     return { success: true, data: c };
   }
 
+  // Componentes de la TIENDA ONLINE (niveles comercializables). Solo lo maneja
+  // SUPER_PLATFORM_ADMIN desde «Negocio → Tienda online → Componentes»: enciende/
+  // apaga cada extra por negocio para cobrar según lo que use (sencilla/media/pro).
+  async getStoreComponents(id: number) {
+    const c = await this.prisma.company.findUnique({
+      where: { id },
+      select: { storeComponents: true },
+    });
+    return { success: true, data: { storeComponents: c?.storeComponents || {} } };
+  }
+
+  async updateStoreComponents(id: number, dto: any) {
+    const src =
+      dto?.storeComponents && typeof dto.storeComponents === 'object'
+        ? dto.storeComponents
+        : {};
+    // Solo componentes CONOCIDOS, con su forma saneada (se irá ampliando).
+    const out: any = {};
+    const reviews = src.reviews;
+    if (reviews && typeof reviews === 'object') {
+      out.reviews = {
+        enabled: !!reviews.enabled,
+        autoApprove: !!reviews.autoApprove,
+        requirePurchase: !!reviews.requirePurchase,
+        allowGuest: reviews.allowGuest !== false,
+      };
+    }
+    const c = await this.prisma.company.update({
+      where: { id },
+      data: { storeComponents: out },
+      select: { storeComponents: true },
+    });
+    return { success: true, data: c };
+  }
+
   // Envíos de la tienda online (métodos on/off + tarifa fija + gratis desde X).
   async getStoreShipping(user: any) {
     const c = await this.prisma.company.findUnique({

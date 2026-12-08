@@ -1,0 +1,278 @@
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { PrismaService } from '@/prisma.service';
+import { WebsiteContext } from '@/modules/website/interfaces/website-context.interface';
+import { reviewsConfig } from '@/common/store-components.util';
+import { CreateReviewDto } from './dto/create-review.dto';
+
+const STATUS = {
+  PENDING: 'PENDIENTE',
+  APPROVED: 'APROBADA',
+  REJECTED: 'RECHAZADA',
+} as const;
+
+@Injectable()
+export class StoreReviewsService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  // ============================ TIENDA (público) ============================
+
+  /** Resumen de calificación de un producto (solo reseñas APROBADAS). */
+  async summary(inventoryId: number) {
+    const rows = await this.prisma.storeReview.groupBy({
+      by: ['rating'],
+      where: { inventoryId, status: STATUS.APPROVED },
+      _count: { rating: true },
+    });
+
+    const breakdown: Record<number, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+    let count = 0;
+    let sum = 0;
+    for (const r of rows) {
+      const n = r._count.rating;
+      breakdown[r.rating] = n;
+      count += n;
+      sum += r.rating * n;
+    }
+
+    return {
+      average: count ? Math.round((sum / count) * 10) / 10 : 0,
+      count,
+      breakdown,
+    };
+  }
+
+  /** Resuelve el id del producto por slug dentro de la tienda del dominio. */
+  private async resolveInventoryId(slug: string, website: WebsiteContext) {
+    const p = await this.prisma.inventory.findFirst({
+      where: { slug, localId: website.localId, status: 'ACTIVO' },
+      select: { id: true },
+    });
+    return p?.id ?? null;
+  }
+
+  async summaryBySlug(slug: string, website: WebsiteContext) {
+    const id = await this.resolveInventoryId(slug, website);
+    if (!id) return { average: 0, count: 0, breakdown: {} };
+    return this.summary(id);
+  }
+
+  async listBySlug(
+    slug: string,
+    website: WebsiteContext,
+    page = 1,
+    pageSize = 10,
+  ) {
+    const id = await this.resolveInventoryId(slug, website);
+    if (!id) return { items: [], total: 0, page, pageSize };
+    return this.listPublic(id, page, pageSize);
+  }
+
+  /** Listado público (paginado) de reseñas APROBADAS de un producto. */
+  async listPublic(inventoryId: number, page = 1, pageSize = 10) {
+    const take = Math.min(Math.max(pageSize, 1), 50);
+    const skip = (Math.max(page, 1) - 1) * take;
+
+    const [items, total] = await Promise.all([
+      this.prisma.storeReview.findMany({
+        where: { inventoryId, status: STATUS.APPROVED },
+        orderBy: [{ verifiedPurchase: 'desc' }, { createdAt: 'desc' }],
+        skip,
+        take,
+        select: {
+          id: true,
+          authorName: true,
+          rating: true,
+          title: true,
+          comment: true,
+          verifiedPurchase: true,
+          reply: true,
+          repliedAt: true,
+          createdAt: true,
+        },
+      }),
+      this.prisma.storeReview.count({
+        where: { inventoryId, status: STATUS.APPROVED },
+      }),
+    ]);
+
+    return { items, total, page: Math.max(page, 1), pageSize: take };
+  }
+
+  /**
+   * Crea una reseña desde la tienda. Valida el componente, las reglas (compra
+   * requerida / invitados) y decide el estado inicial (moderación o auto-aprobar).
+   */
+  async createPublic(
+    slug: string,
+    website: WebsiteContext,
+    customerId: number | null,
+    dto: CreateReviewDto,
+  ) {
+    const cfg = reviewsConfig(website.company);
+    if (!cfg.enabled) {
+      throw new ForbiddenException('Las reseñas no están habilitadas.');
+    }
+
+    const product = await this.prisma.inventory.findFirst({
+      where: { slug, localId: website.localId, status: 'ACTIVO' },
+      select: { id: true, companyId: true },
+    });
+    if (!product) {
+      throw new NotFoundException('Producto no encontrado.');
+    }
+
+    if (!customerId && !cfg.allowGuest) {
+      throw new ForbiddenException(
+        'Debes iniciar sesión para dejar una reseña.',
+      );
+    }
+
+    // ¿El autor compró este producto? (pedido enlazado a su cuenta del CRM).
+    let verifiedPurchase = false;
+    if (customerId) {
+      const purchase = await this.prisma.sale.findFirst({
+        where: {
+          customerId,
+          items: { some: { variant: { inventoryId: product.id } } },
+        },
+        select: { id: true },
+      });
+      verifiedPurchase = !!purchase;
+    }
+
+    if (cfg.requirePurchase && !verifiedPurchase) {
+      throw new ForbiddenException(
+        'Solo pueden reseñar quienes compraron este producto.',
+      );
+    }
+
+    const rating = Math.round(Number(dto.rating));
+    if (!(rating >= 1 && rating <= 5)) {
+      throw new BadRequestException('La calificación debe ser de 1 a 5.');
+    }
+
+    const status = cfg.autoApprove ? STATUS.APPROVED : STATUS.PENDING;
+
+    const review = await this.prisma.storeReview.create({
+      data: {
+        companyId: product.companyId ?? website.companyId,
+        inventoryId: product.id,
+        customerId: customerId ?? null,
+        authorName: dto.authorName.trim().slice(0, 80),
+        authorEmail: dto.authorEmail?.trim().slice(0, 160) || null,
+        rating,
+        title: dto.title?.trim().slice(0, 120) || null,
+        comment: dto.comment.trim().slice(0, 1500),
+        verifiedPurchase,
+        status,
+        approvedAt: status === STATUS.APPROVED ? new Date() : null,
+      },
+      select: { id: true, status: true },
+    });
+
+    return {
+      success: true,
+      id: review.id,
+      status: review.status,
+      // La tienda muestra el mensaje adecuado según si quedó visible o en revisión.
+      pending: review.status === STATUS.PENDING,
+    };
+  }
+
+  // ============================== CRM (dueño) ==============================
+
+  /** Conteo por estado (para el badge de "pendientes" en el CRM). */
+  async summaryForCrm(user: any) {
+    const rows = await this.prisma.storeReview.groupBy({
+      by: ['status'],
+      where: { companyId: user.companyId },
+      _count: { status: true },
+    });
+    const out = { PENDIENTE: 0, APROBADA: 0, RECHAZADA: 0, total: 0 };
+    for (const r of rows) {
+      out[r.status] = r._count.status;
+      out.total += r._count.status;
+    }
+    return out;
+  }
+
+  /** Listado paginado para moderar en el CRM. */
+  async listForCrm(user: any, query: any) {
+    const take = Math.min(Math.max(Number(query?.pageSize) || 20, 1), 100);
+    const page = Math.max(Number(query?.page) || 1, 1);
+    const skip = (page - 1) * take;
+
+    const where: any = { companyId: user.companyId };
+    if (query?.status && query.status !== 'TODAS') {
+      where.status = query.status;
+    }
+    if (query?.inventoryId) {
+      where.inventoryId = Number(query.inventoryId);
+    }
+    if (query?.search) {
+      where.OR = [
+        { authorName: { contains: query.search, mode: 'insensitive' } },
+        { comment: { contains: query.search, mode: 'insensitive' } },
+        { inventory: { name: { contains: query.search, mode: 'insensitive' } } },
+      ];
+    }
+
+    const [items, total] = await Promise.all([
+      this.prisma.storeReview.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        skip,
+        take,
+        include: {
+          inventory: { select: { id: true, name: true, slug: true } },
+        },
+      }),
+      this.prisma.storeReview.count({ where }),
+    ]);
+
+    return { items, total, page, pageSize: take };
+  }
+
+  private async getOwned(user: any, id: number) {
+    const review = await this.prisma.storeReview.findFirst({
+      where: { id, companyId: user.companyId },
+    });
+    if (!review) throw new NotFoundException('Reseña no encontrada.');
+    return review;
+  }
+
+  async setStatus(user: any, id: number, status: string) {
+    await this.getOwned(user, id);
+    const approving = status === STATUS.APPROVED;
+    return this.prisma.storeReview.update({
+      where: { id },
+      data: {
+        status,
+        approvedAt: approving ? new Date() : null,
+      },
+    });
+  }
+
+  async reply(user: any, id: number, text?: string) {
+    await this.getOwned(user, id);
+    const clean = (text || '').trim().slice(0, 1500);
+    return this.prisma.storeReview.update({
+      where: { id },
+      data: {
+        reply: clean || null,
+        repliedAt: clean ? new Date() : null,
+      },
+    });
+  }
+
+  async remove(user: any, id: number) {
+    await this.getOwned(user, id);
+    await this.prisma.storeReview.delete({ where: { id } });
+    return { success: true };
+  }
+}

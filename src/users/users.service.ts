@@ -532,6 +532,9 @@ export class UsersService {
             // El CRM las usa para mostrar (o no) el módulo de tienda online.
             websiteEnabled: true,
             domain: true,
+            // Componentes de la tienda online (niveles): el CRM muestra cada
+            // extra (p. ej. "Reseñas") solo si la plataforma lo habilitó.
+            storeComponents: true,
             // Si la empresa usa "Drive Contenido" (carpeta por producto para
             // subir fotos/videos). El CRM muestra la columna solo si está.
             driveParentFolderId: true,
