@@ -1314,6 +1314,12 @@ export class EcommerceService {
   async getProductsForFeed(website: WebsiteContext) {
     const { localId } = website;
 
+    // Componente comercializable: si la plataforma no lo habilitó para este
+    // negocio, el feed no existe (la tienda devuelve 404).
+    if (!isComponentEnabled(website.company, 'googleFeed')) {
+      return { enabled: false, items: [] as any[] };
+    }
+
     const products = await this.prisma.inventory.findMany({
       where: { status: 'ACTIVO', localId },
       orderBy: { updatedAt: 'desc' },
@@ -1322,7 +1328,7 @@ export class EcommerceService {
           where: IMAGE_ONLY_WHERE,
           select: { url: true },
           orderBy: { position: 'asc' },
-          take: 1,
+          take: 10,
         },
         variants: { where: { isActive: true } },
         brand: { select: { name: true } },
@@ -1330,13 +1336,16 @@ export class EcommerceService {
       },
     });
 
-    return products
+    const items = products
       .filter((p) => p.slug && p.category?.name)
       .map((p) => {
         const { price, oldPrice } = this.priceInfo(p);
         const stock = this.displayStock(p);
         const inStock =
           p.trackStock === false || stock > 0 || this.backorderActive(p);
+        const imageUrls = (p.images || [])
+          .map((img) => img.url)
+          .filter(Boolean);
         return {
           id: p.id,
           name: p.name,
@@ -1350,9 +1359,13 @@ export class EcommerceService {
           availability: inStock ? 'in_stock' : 'out_of_stock',
           brand: p.brand?.name ?? null,
           gtin: p.barcode ?? null,
-          image: firstImageUrl(p.images),
+          image: imageUrls[0] || firstImageUrl(p.images),
+          // Imágenes extra para g:additional_image_link (Google admite hasta 10).
+          additionalImages: imageUrls.slice(1, 10),
         };
       });
+
+    return { enabled: true, items };
   }
 
   /* CHECKOUT ECOMMERCE */

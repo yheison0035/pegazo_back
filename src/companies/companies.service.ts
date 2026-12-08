@@ -415,6 +415,10 @@ export class CompaniesService {
     if (categorySeo && typeof categorySeo === 'object') {
       out.categorySeo = { enabled: !!categorySeo.enabled };
     }
+    const googleFeed = src.googleFeed;
+    if (googleFeed && typeof googleFeed === 'object') {
+      out.googleFeed = { enabled: !!googleFeed.enabled };
+    }
     const c = await this.prisma.company.update({
       where: { id },
       data: { storeComponents: out },
