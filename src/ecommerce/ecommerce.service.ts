@@ -962,9 +962,15 @@ export class EcommerceService {
       ...(take ? { take } : {}),
     });
 
-    /** MÁS VENDIDOS: se reordena por unidades vendidas (no se puede en el
-     * orderBy de Prisma) y se limita a los 30 primeros. */
-    if (mode === 'bestsellers') {
+    /** MÁS VENDIDOS PRIMERO.
+     * - mode 'bestsellers': la sección/página de más vendidos (tope 30).
+     * - catálogo de categoría SIN orden elegido: por defecto los más vendidos
+     *   van de primero (lo pidió el dueño). Si el cliente elige un orden
+     *   (precio, A-Z…), se respeta ese y no se reordena.
+     * Las unidades vendidas salen de SaleItem, que incluye ventas de la tienda
+     * FÍSICA (POS) y ONLINE por igual. */
+    const bestSellersDefault = !sort && mode === 'category';
+    if (mode === 'bestsellers' || bestSellersDefault) {
       const variantIds = products.flatMap((p) => p.variants.map((v) => v.id));
       const grouped = variantIds.length
         ? await this.prisma.saleItem.groupBy({
@@ -991,8 +997,10 @@ export class EcommerceService {
             new Date(b.p.createdAt).getTime() -
               new Date(a.p.createdAt).getTime(),
         )
-        .slice(0, 30)
         .map((x) => x.p);
+
+      // Solo la página de "más vendidos" limita a 30; el catálogo muestra todo.
+      if (mode === 'bestsellers') products = products.slice(0, 30);
     }
 
     /** ====== FILTROS DINÁMICOS ====== */
