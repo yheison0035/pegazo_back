@@ -14,6 +14,7 @@ export interface UsageBlock {
 export interface FaqItem {
   q: string; // pregunta
   a: string; // respuesta
+  open?: boolean; // abierta por defecto en el acordeón (máximo una)
 }
 
 export interface EcommerceContent {
@@ -78,12 +79,18 @@ export function sanitizeEcommerceContent(input: any): EcommerceContent | null {
 
   if (Array.isArray(input.faq)) {
     const fs: FaqItem[] = [];
+    let openUsed = false; // solo UNA FAQ puede quedar abierta por defecto
     for (const item of input.faq) {
       if (!item || typeof item !== 'object') continue;
       const q = cleanStr(item.q, 200);
       const a = cleanStr(item.a, 1200);
       if (!q || !a) continue; // una FAQ necesita pregunta Y respuesta
-      fs.push({ q, a });
+      const faqItem: FaqItem = { q, a };
+      if (item.open === true && !openUsed) {
+        faqItem.open = true;
+        openUsed = true;
+      }
+      fs.push(faqItem);
       if (fs.length >= MAX_FAQ) break;
     }
     if (fs.length) out.faq = fs;

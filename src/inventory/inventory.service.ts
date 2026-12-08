@@ -1037,6 +1037,64 @@ export class InventoryService {
     return { success: true, data: { ...product, stock } };
   }
 
+  // Productos publicados en la tienda online con sus FAQ (gestor centralizado de
+  // "Preguntas frecuentes"). Lista ligera: id, nombre, imagen y faq.
+  async faqProducts(user: any) {
+    const localIds = await getAccessibleLocalIds(this.prisma, user);
+    const where: any = {
+      companyId: user.companyId,
+      publishInEcommerce: true,
+    };
+    if (localIds !== null) {
+      where.localId = localIds.length ? { in: localIds } : -1;
+    }
+    const items = await this.prisma.inventory.findMany({
+      where,
+      orderBy: { name: 'asc' },
+      select: {
+        id: true,
+        name: true,
+        ecommerceContent: true,
+        images: { orderBy: { position: 'asc' }, take: 1, select: { url: true } },
+      },
+    });
+    return {
+      success: true,
+      data: items.map((p) => {
+        const content = sanitizeEcommerceContent(p.ecommerceContent);
+        return {
+          id: p.id,
+          name: p.name,
+          image: p.images?.[0]?.url || null,
+          faq: content?.faq || [],
+        };
+      }),
+    };
+  }
+
+  // Guarda SOLO las FAQ del producto, preservando el resto de ecommerceContent.
+  async updateFaq(id: number, user: any, faq: any[]) {
+    const product = await this.prisma.inventory.findFirst({
+      where: { id, companyId: user.companyId },
+      select: { id: true, ecommerceContent: true },
+    });
+    if (!product) throw new NotFoundException('Producto no encontrado');
+
+    const current =
+      product.ecommerceContent && typeof product.ecommerceContent === 'object'
+        ? (product.ecommerceContent as any)
+        : {};
+    const merged = { ...current, faq: Array.isArray(faq) ? faq : [] };
+
+    await this.prisma.inventory.update({
+      where: { id },
+      data: { ecommerceContent: ecommerceContentWrite(merged) },
+    });
+
+    const clean = sanitizeEcommerceContent(merged);
+    return { success: true, data: { faq: clean?.faq || [] } };
+  }
+
   // Productos con alerta de stock bajo: minStock > 0 y stock total <= minStock.
   // Ordenados por los más críticos primero (mayor faltante).
   async getLowStock(user: any, query: any = {}) {
