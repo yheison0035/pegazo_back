@@ -8,7 +8,11 @@ import { PrismaService } from '@/prisma.service';
 import { WebsiteContext } from '@/modules/website/interfaces/website-context.interface';
 import { reviewsConfig } from '@/common/store-components.util';
 import { CloudinaryService } from '@/cloudinary/cloudinary.service';
+import { NotificationsService } from '@/notifications/notifications.service';
 import { CreateReviewDto } from './dto/create-review.dto';
+
+// Quién recibe el aviso de nueva reseña (el dueño/administrador).
+const REVIEW_NOTIFY_ROLES = ['SUPER_ADMIN', 'ADMIN'];
 
 const STATUS = {
   PENDING: 'PENDIENTE',
@@ -35,6 +39,7 @@ export class StoreReviewsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly cloudinary: CloudinaryService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   /**
@@ -189,7 +194,7 @@ export class StoreReviewsService {
 
     const product = await this.prisma.inventory.findFirst({
       where: { slug, localId: website.localId, status: 'ACTIVO' },
-      select: { id: true, companyId: true },
+      select: { id: true, companyId: true, name: true },
     });
     if (!product) {
       throw new NotFoundException('Producto no encontrado.');
@@ -245,6 +250,14 @@ export class StoreReviewsService {
       select: { id: true, status: true },
     });
 
+    // Aviso al dueño (campana del CRM). Nunca debe tumbar el guardado.
+    void this.notifyNewReview(product.companyId ?? website.companyId, {
+      productName: product.name,
+      rating,
+      authorName: dto.authorName.trim(),
+      pending: review.status === STATUS.PENDING,
+    });
+
     return {
       success: true,
       id: review.id,
@@ -252,6 +265,36 @@ export class StoreReviewsService {
       // La tienda muestra el mensaje adecuado según si quedó visible o en revisión.
       pending: review.status === STATUS.PENDING,
     };
+  }
+
+  private async notifyNewReview(
+    companyId: number,
+    info: {
+      productName: string;
+      rating: number;
+      authorName: string;
+      pending: boolean;
+    },
+  ) {
+    try {
+      if (!companyId) return;
+      const stars = '★'.repeat(info.rating) + '☆'.repeat(5 - info.rating);
+      const estado = info.pending
+        ? 'Pendiente de aprobación.'
+        : 'Publicada.';
+      const body = `${stars} de ${info.authorName} en "${info.productName}". ${estado}`;
+      await this.notifications
+        ?.createForRoles(companyId, REVIEW_NOTIFY_ROLES, {
+          type: 'NEW_REVIEW',
+          title: '⭐ Nueva reseña',
+          body,
+          url: '/dashboard/reviews',
+          data: { productName: info.productName, rating: info.rating },
+        })
+        .catch(() => null);
+    } catch {
+      /* los avisos nunca deben tumbar la operación */
+    }
   }
 
   // ============================== CRM (dueño) ==============================
