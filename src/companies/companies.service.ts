@@ -407,6 +407,10 @@ export class CompaniesService {
         allowGuest: reviews.allowGuest !== false,
       };
     }
+    const faq = src.faq;
+    if (faq && typeof faq === 'object') {
+      out.faq = { enabled: !!faq.enabled };
+    }
     const c = await this.prisma.company.update({
       where: { id },
       data: { storeComponents: out },

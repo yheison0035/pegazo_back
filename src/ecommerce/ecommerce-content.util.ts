@@ -11,15 +11,22 @@ export interface UsageBlock {
   text?: string;
 }
 
+export interface FaqItem {
+  q: string; // pregunta
+  a: string; // respuesta
+}
+
 export interface EcommerceContent {
   featured?: boolean; // "producto estrella" (sección destacada de la tienda)
   warranty?: string; // ej. "6 meses de garantía"
   highlights?: string[]; // viñetas llamativas (para pauta)
   usage?: UsageBlock[]; // bloques "cómo se usa" (imagen/video + título + texto)
+  faq?: FaqItem[]; // preguntas frecuentes del producto (FAQPage para Google)
 }
 
 const MAX_HIGHLIGHTS = 12;
 const MAX_USAGE = 12;
+const MAX_FAQ = 20;
 
 function cleanStr(v: any, max: number): string {
   return typeof v === 'string' ? v.trim().slice(0, max) : '';
@@ -67,6 +74,19 @@ export function sanitizeEcommerceContent(input: any): EcommerceContent | null {
       if (us.length >= MAX_USAGE) break;
     }
     if (us.length) out.usage = us;
+  }
+
+  if (Array.isArray(input.faq)) {
+    const fs: FaqItem[] = [];
+    for (const item of input.faq) {
+      if (!item || typeof item !== 'object') continue;
+      const q = cleanStr(item.q, 200);
+      const a = cleanStr(item.a, 1200);
+      if (!q || !a) continue; // una FAQ necesita pregunta Y respuesta
+      fs.push({ q, a });
+      if (fs.length >= MAX_FAQ) break;
+    }
+    if (fs.length) out.faq = fs;
   }
 
   // Si no quedó nada útil, NULL (no guardamos un objeto vacío ruidoso).

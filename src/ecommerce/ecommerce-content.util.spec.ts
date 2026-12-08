@@ -46,4 +46,17 @@ describe('sanitizeEcommerceContent', () => {
     expect(isFeatured({ featured: true })).toBe(true);
     expect(isFeatured({ featured: 'si' })).toBe(false);
   });
+
+  it('sanea FAQ: exige pregunta Y respuesta, recorta y descarta incompletas', () => {
+    const out = sanitizeEcommerceContent({
+      faq: [
+        { q: ' ¿Cuánto dura? ', a: ' 6 horas ' },
+        { q: 'Solo pregunta', a: '' },
+        { q: '', a: 'Solo respuesta' },
+        { q: 'raro' },
+        'no-objeto',
+      ],
+    });
+    expect(out?.faq).toEqual([{ q: '¿Cuánto dura?', a: '6 horas' }]);
+  });
 });

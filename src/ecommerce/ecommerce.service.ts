@@ -20,7 +20,7 @@ import { NotificationsService } from '@/notifications/notifications.service';
 import { PushService } from '@/push/push.service';
 import { IMAGE_ONLY_WHERE, firstImageUrl } from '@/common/media.util';
 import { sanitizeEcommerceContent } from './ecommerce-content.util';
-import { reviewsConfig } from '@/common/store-components.util';
+import { reviewsConfig, isComponentEnabled } from '@/common/store-components.util';
 
 const SORT_OPTIONS = [
   { label: 'Precio: menor a mayor', value: 'price_asc' },
@@ -1131,6 +1131,14 @@ export class EcommerceService {
       }
     }
 
+    // Contenido enriquecido saneado. Las FAQ solo viajan si el componente "faq"
+    // está encendido para el negocio (si no, se quitan: ni se pintan ni van al
+    // schema).
+    const content = sanitizeEcommerceContent(product.ecommerceContent);
+    if (content?.faq && !isComponentEnabled(website.company, 'faq')) {
+      delete content.faq;
+    }
+
     return {
       success: true,
       data: {
@@ -1156,8 +1164,8 @@ export class EcommerceService {
         features: product.features,
         specifications: product.specifications,
         // Contenido enriquecido de la tienda (producto estrella, garantía,
-        // viñetas y bloques "cómo se usa"). Saneado; null si no hay nada.
-        content: sanitizeEcommerceContent(product.ecommerceContent),
+        // viñetas, "cómo se usa" y FAQ). Saneado; null si no hay nada.
+        content,
       },
     };
   }

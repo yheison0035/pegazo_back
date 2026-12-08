@@ -8,7 +8,7 @@
  * se comporta como antes de existir el componente).
  */
 
-export type StoreComponentKey = 'reviews';
+export type StoreComponentKey = 'reviews' | 'faq';
 
 type ComponentConfig = Record<string, any>;
 
