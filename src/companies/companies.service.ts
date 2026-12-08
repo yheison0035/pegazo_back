@@ -411,6 +411,10 @@ export class CompaniesService {
     if (faq && typeof faq === 'object') {
       out.faq = { enabled: !!faq.enabled };
     }
+    const categorySeo = src.categorySeo;
+    if (categorySeo && typeof categorySeo === 'object') {
+      out.categorySeo = { enabled: !!categorySeo.enabled };
+    }
     const c = await this.prisma.company.update({
       where: { id },
       data: { storeComponents: out },

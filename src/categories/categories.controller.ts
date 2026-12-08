@@ -9,6 +9,7 @@ import {
   Req,
   UseGuards,
   Put,
+  Patch,
   Query,
 } from '@nestjs/common';
 import { CategoriesService } from './categories.service';
@@ -28,6 +29,25 @@ export class CategoriesController {
   @Get()
   findAll(@Req() req, @Query() query) {
     return this.categoriesService.findAllPaginated(req.user, query);
+  }
+
+  // Texto SEO de todas las categorías (gestor de Tienda online → SEO de
+  // categorías). Antes de :id para que "seo" no se tome como un id.
+  @Roles('SUPER_ADMIN', 'ADMIN')
+  @Get('seo')
+  seoList(@Req() req) {
+    return this.categoriesService.seoList(req.user);
+  }
+
+  // Guarda SOLO el texto SEO de una categoría.
+  @Roles('SUPER_ADMIN', 'ADMIN')
+  @Patch(':id/seo')
+  updateSeo(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() body: any,
+    @Req() req,
+  ) {
+    return this.categoriesService.updateSeo(id, req.user, body);
   }
 
   // Obtener una categoría

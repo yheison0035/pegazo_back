@@ -6,8 +6,9 @@ import {
 import { PrismaService } from '@/prisma.service';
 import { CreateCategoryDto } from './dto/create-category.dto';
 import { UpdateCategoryDto } from './dto/update-category.dto';
-import { Role, Status } from '@prisma/client';
+import { Prisma, Role, Status } from '@prisma/client';
 import { hasRole } from '@/common/role-check.util';
+import { sanitizeCategorySeo } from './category-seo.util';
 import {
   getAccessibleLocalIds,
   resolveScopedLocalId,
@@ -292,5 +293,58 @@ export class CategoriesService {
       success: true,
       message: 'Categoría eliminada correctamente',
     };
+  }
+
+  // ===================== SEO de categorías (componente) =====================
+
+  /** Lista de categorías del negocio con su texto SEO, para el gestor del CRM. */
+  async seoList(user: any) {
+    const localIds = await getAccessibleLocalIds(this.prisma, user);
+    const where: any = {
+      status: { not: Status.ELIMINADO },
+      companyId: user.companyId,
+    };
+    applyLocalFilter(where, user, localIds);
+
+    const cats = await this.prisma.category.findMany({
+      where,
+      orderBy: { name: 'asc' },
+      select: { id: true, name: true, seoContent: true },
+    });
+
+    return {
+      success: true,
+      data: cats.map((c) => ({
+        id: c.id,
+        name: c.name,
+        seo: sanitizeCategorySeo(c.seoContent) || {},
+      })),
+    };
+  }
+
+  /** Guarda SOLO el texto SEO de una categoría. */
+  async updateSeo(id: number, user: any, seo: any) {
+    if (!hasRole(user.role, [Role.SUPER_ADMIN, Role.ADMIN])) {
+      throw new ForbiddenException('No tienes permisos');
+    }
+    const found = await this.prisma.category.findFirst({
+      where: { id, companyId: user.companyId },
+      select: { id: true, status: true },
+    });
+    if (!found || found.status === Status.ELIMINADO) {
+      throw new NotFoundException(`Categoría con ID ${id} no encontrada`);
+    }
+
+    const clean = sanitizeCategorySeo(seo);
+    await this.prisma.category.update({
+      where: { id },
+      data: {
+        seoContent: clean
+          ? (clean as unknown as Prisma.InputJsonValue)
+          : Prisma.DbNull,
+      },
+    });
+
+    return { success: true, data: { seo: clean || {} } };
   }
 }

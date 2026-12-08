@@ -873,6 +873,9 @@ model Category {
   id              Int     @id @default(autoincrement())
   name            String
   description     String?
+  // Texto SEO de la categoría para la tienda online (componente comercializable
+  // "categorySeo"): { metaTitle?, metaDescription?, intro?, body? }.
+  seoContent      Json?
   status          Status  @default(ACTIVO)
   localId         Int?
   // ¿Los productos de esta categoría generan comisión al empleado? (Ej. insumos
