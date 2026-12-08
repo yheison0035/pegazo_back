@@ -1075,6 +1075,10 @@ model StoreReview {
   rating      Int // 1..5
   title       String?
   comment     String
+  // Fotos de evidencia subidas por el comprador (URLs de Cloudinary). Como en
+  // Mercado Libre: se ven dentro de la reseña y en la tira "fotos de los
+  // compradores". Solo se muestran cuando la reseña queda APROBADA.
+  images      String[] @default([])
 
   // PENDIENTE | APROBADA | RECHAZADA
   status           String  @default("PENDIENTE")

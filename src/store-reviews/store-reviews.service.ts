@@ -7,6 +7,7 @@ import {
 import { PrismaService } from '@/prisma.service';
 import { WebsiteContext } from '@/modules/website/interfaces/website-context.interface';
 import { reviewsConfig } from '@/common/store-components.util';
+import { CloudinaryService } from '@/cloudinary/cloudinary.service';
 import { CreateReviewDto } from './dto/create-review.dto';
 
 const STATUS = {
@@ -15,9 +16,70 @@ const STATUS = {
   REJECTED: 'RECHAZADA',
 } as const;
 
+// Solo URLs http(s), sin duplicados, máximo 5. Evita guardar basura aunque el
+// cliente mande algo raro (las fotos reales vienen del endpoint de media).
+function safeImageUrls(input: unknown): string[] {
+  if (!Array.isArray(input)) return [];
+  const out: string[] = [];
+  for (const raw of input) {
+    const url = String(raw || '').trim();
+    if (!/^https?:\/\//i.test(url) || url.length > 600) continue;
+    if (!out.includes(url)) out.push(url);
+    if (out.length >= 5) break;
+  }
+  return out;
+}
+
 @Injectable()
 export class StoreReviewsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly cloudinary: CloudinaryService,
+  ) {}
+
+  /**
+   * Sube fotos de evidencia a Cloudinary y devuelve sus URLs. Público, pero
+   * gated por el componente; solo imágenes; máx. 5. Las fotos solo se verán
+   * cuando la reseña que las use quede APROBADA.
+   */
+  async uploadMedia(website: WebsiteContext, files: Express.Multer.File[]) {
+    if (!reviewsConfig(website.company).enabled) {
+      throw new ForbiddenException('Las reseñas no están habilitadas.');
+    }
+    const list = (files || []).slice(0, 5);
+    const urls: string[] = [];
+    for (const f of list) {
+      if (!String(f?.mimetype || '').startsWith('image/')) continue;
+      const res = await this.cloudinary.uploadImage(
+        f,
+        `reviews/${website.companyId}`,
+      );
+      urls.push(res.url);
+    }
+    return { urls };
+  }
+
+  /** Tira agregada de fotos de compradores (reseñas APROBADAS con imágenes). */
+  async photoStrip(inventoryId: number, limit = 12) {
+    const rows = await this.prisma.storeReview.findMany({
+      where: {
+        inventoryId,
+        status: STATUS.APPROVED,
+        images: { isEmpty: false },
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 30,
+      select: { id: true, images: true, authorName: true },
+    });
+    const photos: { url: string; reviewId: number; author: string }[] = [];
+    for (const r of rows) {
+      for (const url of r.images || []) {
+        photos.push({ url, reviewId: r.id, author: r.authorName });
+        if (photos.length >= limit) return photos;
+      }
+    }
+    return photos;
+  }
 
   // ============================ TIENDA (público) ============================
 
@@ -72,6 +134,12 @@ export class StoreReviewsService {
     return this.listPublic(id, page, pageSize);
   }
 
+  async photoStripBySlug(slug: string, website: WebsiteContext) {
+    const id = await this.resolveInventoryId(slug, website);
+    if (!id) return [];
+    return this.photoStrip(id);
+  }
+
   /** Listado público (paginado) de reseñas APROBADAS de un producto. */
   async listPublic(inventoryId: number, page = 1, pageSize = 10) {
     const take = Math.min(Math.max(pageSize, 1), 50);
@@ -89,6 +157,7 @@ export class StoreReviewsService {
           rating: true,
           title: true,
           comment: true,
+          images: true,
           verifiedPurchase: true,
           reply: true,
           repliedAt: true,
@@ -168,6 +237,7 @@ export class StoreReviewsService {
         rating,
         title: dto.title?.trim().slice(0, 120) || null,
         comment: dto.comment.trim().slice(0, 1500),
+        images: safeImageUrls(dto.images),
         verifiedPurchase,
         status,
         approvedAt: status === STATUS.APPROVED ? new Date() : null,

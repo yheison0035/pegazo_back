@@ -1,8 +1,11 @@
 import {
+  ArrayMaxSize,
+  IsArray,
   IsEmail,
   IsInt,
   IsOptional,
   IsString,
+  IsUrl,
   Max,
   MaxLength,
   Min,
@@ -35,4 +38,11 @@ export class CreateReviewDto {
   @IsEmail()
   @MaxLength(160)
   authorEmail?: string;
+
+  // URLs de fotos de evidencia (ya subidas por el endpoint de media). Máx. 5.
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(5)
+  @IsUrl({ require_protocol: true }, { each: true })
+  images?: string[];
 }

@@ -10,7 +10,10 @@ import {
   Query,
   Res,
   UseGuards,
+  UseInterceptors,
+  UploadedFiles,
 } from '@nestjs/common';
+import { FilesInterceptor } from '@nestjs/platform-express';
 import type { Response } from 'express';
 import { EcommerceService } from './ecommerce.service';
 import { CustomerAuthService } from './customer-auth.service';
@@ -165,7 +168,7 @@ export class EcommerceController {
     if (!cfg.enabled) {
       return { enabled: false, items: [], total: 0, summary: null, config: null };
     }
-    const [list, summary] = await Promise.all([
+    const [list, summary, photos] = await Promise.all([
       this.storeReviews.listBySlug(
         slug,
         website,
@@ -173,11 +176,13 @@ export class EcommerceController {
         Number(pageSize) || 10,
       ),
       this.storeReviews.summaryBySlug(slug, website),
+      this.storeReviews.photoStripBySlug(slug, website),
     ]);
     return {
       enabled: true,
       ...list,
       summary,
+      photos,
       // Lo que la tienda necesita para pintar/condicionar el formulario.
       config: {
         requirePurchase: cfg.requirePurchase,
@@ -185,6 +190,22 @@ export class EcommerceController {
         autoApprove: cfg.autoApprove,
       },
     };
+  }
+
+  // Subir fotos de evidencia para una reseña (estilo Mercado Libre). Devuelve
+  // las URLs, que luego se envían en el POST de la reseña. Público + WebsiteGuard;
+  // solo imágenes, máx. 5, 8 MB c/u.
+  @Public()
+  @UseGuards(WebsiteGuard)
+  @Post('product/:slug/reviews/media')
+  @UseInterceptors(
+    FilesInterceptor('files', 5, { limits: { fileSize: 8 * 1024 * 1024 } }),
+  )
+  uploadReviewMedia(
+    @UploadedFiles() files: Express.Multer.File[],
+    @Website() website: WebsiteContext,
+  ) {
+    return this.storeReviews.uploadMedia(website, files);
   }
 
   // Enviar una reseña. Público; si el cliente tiene sesión se enlaza su cuenta
