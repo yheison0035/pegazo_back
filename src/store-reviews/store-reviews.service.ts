@@ -12,7 +12,9 @@ import { NotificationsService } from '@/notifications/notifications.service';
 import { CreateReviewDto } from './dto/create-review.dto';
 
 // Quién recibe el aviso de nueva reseña (el dueño/administrador).
-const REVIEW_NOTIFY_ROLES = ['SUPER_ADMIN', 'ADMIN'];
+// La moderación vive dentro del módulo "Tienda online" (área del dueño), por eso
+// el aviso va al SUPER_ADMIN (dueño), que es quien puede entrar a moderar.
+const REVIEW_NOTIFY_ROLES = ['SUPER_ADMIN'];
 
 const STATUS = {
   PENDING: 'PENDIENTE',
@@ -288,7 +290,7 @@ export class StoreReviewsService {
           type: 'NEW_REVIEW',
           title: '⭐ Nueva reseña',
           body,
-          url: '/dashboard/reviews',
+          url: '/dashboard/website?tab=resenas',
           data: { productName: info.productName, rating: info.rating },
         })
         .catch(() => null);

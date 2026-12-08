@@ -84,6 +84,25 @@ export class InventoryController {
     return this.inventoryService.exportRows(req.user, { localId });
   }
 
+  // Productos publicados en la tienda online con sus FAQ, para el gestor
+  // centralizado de "Preguntas frecuentes" (Tienda online → FAQ). Antes de :id.
+  @Roles('SUPER_ADMIN', 'ADMIN')
+  @Get('ecommerce/faq-products')
+  faqProducts(@Req() req) {
+    return this.inventoryService.faqProducts(req.user);
+  }
+
+  // Guarda SOLO las FAQ de un producto (sin tocar el resto del producto).
+  @Roles('SUPER_ADMIN', 'ADMIN')
+  @Patch(':id/ecommerce-faq')
+  updateFaq(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() body: { faq?: any[] },
+    @Req() req,
+  ) {
+    return this.inventoryService.updateFaq(id, req.user, body?.faq ?? []);
+  }
+
   @Roles(
     'SUPER_ADMIN',
     'ADMIN', 'RECEPCIONISTA',
