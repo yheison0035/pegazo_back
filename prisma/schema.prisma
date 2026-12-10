@@ -29,6 +29,10 @@ enum Role {
   CONTADOR
   COBRADOR
   ANALISTA
+  // Marketplace del café (tipo CAFE_MARKETPLACE). Solo se pueden asignar en
+  // empresas de ese tipo y quedan acotados a su local (= su marca).
+  MARCA_ALIADA
+  OPERADOR_MARCA
 }
 
 enum AuditAction {
@@ -862,6 +866,9 @@ model Local {
   supplies        Supply[]
   bankDeposits    BankDeposit[]    @relation("LocalBankDeposits")
   bankNotify      LocalBankNotify?
+  // Marketplace del café: perfil público de la marca (solo empresas
+  // CAFE_MARKETPLACE). Relación virtual, no agrega columnas a Local.
+  marcaPerfil     MarcaPerfil?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -1026,6 +1033,10 @@ model Inventory {
 
   // Reseñas (estrellas) de la tienda online para este producto.
   reviews StoreReview[] @relation("InventoryReviews")
+
+  // Marketplace del café: ficha de café del producto (solo empresas
+  // CAFE_MARKETPLACE). Relación virtual, no agrega columnas a Inventory.
+  productoCafe ProductoCafe?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -3085,4 +3096,224 @@ model LoanPayment {
   @@index([companyId])
   @@index([createdById])
   @@index([paidAt])
+}
+
+//////////////////////////////////////////////////
+// MARKETPLACE DEL CAFÉ (tipo de negocio CAFE_MARKETPLACE)
+// Marca pública: "De la Finca a tu Taza". Cada marca de café es un Local de la
+// empresa del marketplace; estas tablas son extensiones que SOLO usa el módulo
+// src/cafe-marketplace. Ningún otro tipo de negocio las lee ni las escribe.
+// Estados como texto (igual que StoreReview/Mesa) y validados en los DTOs.
+//////////////////////////////////////////////////
+
+// Perfil público de una marca (1:1 con Local). Lo administra el SUPER_ADMIN de
+// la empresa del marketplace; la marca solo lo puede leer.
+model MarcaPerfil {
+  id        Int    @id @default(autoincrement())
+  // Empresa del marketplace (copia del companyId del local, para filtrar y para
+  // que el slug sea único por empresa).
+  companyId Int
+  localId   Int    @unique
+  local     Local  @relation(fields: [localId], references: [id], onDelete: Cascade)
+
+  // URL de la marca en la tienda: /marcas/{slug}. Único por empresa.
+  slug          String
+  nombrePublico String
+  eslogan       String?
+  quienesSomos  String?
+  historia      String?
+
+  // Productor principal (la cara de la marca).
+  productorNombre  String?
+  productorFotoUrl String?
+
+  // Origen. `pais` en ISO 3166-1 alfa-2; hoy solo Colombia.
+  pais         String   @default("CO")
+  departamento String?
+  municipio    String?
+  vereda       String?
+  finca        String?
+  alturaMsnm   Int?
+  variedades   String[] @default([])
+
+  logoUrl    String?
+  portadaUrl String?
+  // [{ url, alt? }]
+  galeria    Json?
+  sitioWeb   String?
+  // { instagram?, facebook?, tiktok?, youtube?, whatsapp? }
+  redes          Json?
+  // [{ nombre, entidad?, vigencia?, url? }]
+  certificaciones Json?
+
+  // Videos en el canal de YouTube del marketplace: solo se guarda el id.
+  // "corto" = Short 9:16 que se ve en la tienda; "largo" = versión completa.
+  youtubeHistoriaCortoId String?
+  youtubeHistoriaLargoId String?
+  youtubeProcesoCortoId  String?
+  youtubeProcesoLargoId  String?
+
+  // Comisión de la plataforma sobre los productos (%). Sin valor por defecto:
+  // es una decisión comercial por marca y se exige antes de activarla.
+  comisionPct      Decimal? @db.Decimal(5, 2)
+  // Horas hábiles para despachar un subpedido confirmado.
+  slaDespachoHoras Int      @default(48)
+  // BORRADOR | ACTIVA | SUSPENDIDA
+  estadoMarca      String   @default("BORRADOR")
+
+  // Datos bancarios para liquidar a la marca. Nunca salen a la tienda.
+  banco         String?
+  tipoCuenta    String?
+  numeroCuenta  String?
+  titularCuenta String?
+  nitOCc        String?
+
+  seoTitulo      String?
+  seoDescripcion String?
+
+  pasos        MarcaProcesoPaso[]
+  colecciones  MarcaColeccion[]
+  caficultores Caficultor[]
+  productos    ProductoCafe[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([companyId, slug])
+  @@index([companyId])
+  @@index([estadoMarca])
+}
+
+// Pasos de "Conoce nuestro proceso" (cultivo, recolección, secado…), en orden.
+model MarcaProcesoPaso {
+  id           Int         @id @default(autoincrement())
+  marcaId      Int
+  marca        MarcaPerfil @relation(fields: [marcaId], references: [id], onDelete: Cascade)
+  orden        Int         @default(0)
+  titulo       String
+  descripcion  String?
+  fotoUrl      String?
+  videoClipUrl String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([marcaId, orden])
+}
+
+// Ficha de café de un producto (1:1 con Inventory). El stock, el precio y las
+// fotos siguen en Inventory/InventoryVariant; aquí va solo lo propio del café.
+model ProductoCafe {
+  id          Int         @id @default(autoincrement())
+  inventoryId Int         @unique
+  inventory   Inventory   @relation(fields: [inventoryId], references: [id], onDelete: Cascade)
+  marcaId     Int
+  marca       MarcaPerfil @relation(fields: [marcaId], references: [id], onDelete: Cascade)
+
+  variedad   String?
+  // LAVADO | NATURAL | HONEY
+  proceso    String?
+  // CLARO | MEDIO | OSCURO
+  tueste     String?
+  // GRANO | MEDIA | FINA
+  molienda   String?
+  pesoG      Int?
+  notasTaza  String[] @default([])
+  puntajeSca Decimal? @db.Decimal(5, 2)
+
+  // PENDIENTE | APROBADO | RECHAZADO (lo decide el SUPER_ADMIN del marketplace).
+  estadoAprobacion String  @default("PENDIENTE")
+  // Agotado/disponible: lo marca la propia marca desde su panel. Es
+  // independiente del stock y de Inventory.available.
+  disponible       Boolean @default(true)
+
+  colecciones  ProductoColeccion[]
+  caficultores ProductoCaficultor[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([marcaId])
+  @@index([estadoAprobacion])
+}
+
+// Colecciones propias de cada marca ("Más recomendados", "Premium", "Excelso"…).
+// La primera destacada (por orden) se muestra arriba en la página de la marca.
+model MarcaColeccion {
+  id          Int         @id @default(autoincrement())
+  marcaId     Int
+  marca       MarcaPerfil @relation(fields: [marcaId], references: [id], onDelete: Cascade)
+  nombre      String
+  slug        String
+  descripcion String?
+  orden       Int         @default(0)
+  destacada   Boolean     @default(false)
+  visible     Boolean     @default(true)
+
+  productos ProductoColeccion[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([marcaId, slug])
+  @@index([marcaId, orden])
+}
+
+// Producto ↔ colección (N:M), con orden dentro de la colección.
+model ProductoColeccion {
+  id             Int            @id @default(autoincrement())
+  coleccionId    Int
+  coleccion      MarcaColeccion @relation(fields: [coleccionId], references: [id], onDelete: Cascade)
+  productoCafeId Int
+  productoCafe   ProductoCafe   @relation(fields: [productoCafeId], references: [id], onDelete: Cascade)
+  orden          Int            @default(0)
+
+  @@unique([coleccionId, productoCafeId])
+  @@index([productoCafeId])
+}
+
+// Caficultores aliados de una marca (de quién viene el café). No se puede
+// publicar sin la autorización firmada (imagen, voz y datos; Ley 1581 de 2012).
+model Caficultor {
+  id             Int         @id @default(autoincrement())
+  marcaId        Int
+  marca          MarcaPerfil @relation(fields: [marcaId], references: [id], onDelete: Cascade)
+  nombre         String
+  fotoUrl        String?
+  vereda         String?
+  municipio      String?
+  finca          String?
+  alturaMsnm     Int?
+  variedades     String[]    @default([])
+  historiaCorta  String?
+  youtubeCortoId String?
+  youtubeLargoId String?
+  // La marca misma es la caficultora (su dueño aparece como su caficultor).
+  esLaMarca      Boolean     @default(false)
+  orden          Int         @default(0)
+  publicado      Boolean     @default(false)
+
+  // Autorización firmada: documento (URL) y fecha de firma. Obligatorios para
+  // publicar; la regla vive en caficultor.rules.ts.
+  autorizacionUrl   String?
+  autorizacionFecha DateTime?
+
+  productos ProductoCaficultor[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([marcaId, orden])
+}
+
+// Producto ↔ caficultor (N:M): "Este café lo cultivó…".
+model ProductoCaficultor {
+  id             Int          @id @default(autoincrement())
+  productoCafeId Int
+  productoCafe   ProductoCafe @relation(fields: [productoCafeId], references: [id], onDelete: Cascade)
+  caficultorId   Int
+  caficultor     Caficultor   @relation(fields: [caficultorId], references: [id], onDelete: Cascade)
+
+  @@unique([productoCafeId, caficultorId])
+  @@index([caficultorId])
 }
