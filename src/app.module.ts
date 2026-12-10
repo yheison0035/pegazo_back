@@ -74,6 +74,7 @@ import { ClinicalModule } from './clinical/clinical.module';
 import { SubscriptionModule } from './subscription/subscription.module';
 import { RealtimeModule } from './realtime/realtime.module';
 import { VersionModule } from './version/version.module';
+import { CafeMarketplaceModule } from './cafe-marketplace/cafe-marketplace.module';
 
 @Module({
   imports: [
@@ -150,6 +151,8 @@ import { VersionModule } from './version/version.module';
     SubscriptionModule,
     RealtimeModule,
     VersionModule,
+    // Marketplace del café (tipo CAFE_MARKETPLACE): módulo aislado.
+    CafeMarketplaceModule,
   ],
   providers: [
     // Aplica el rate-limiting a todas las rutas
