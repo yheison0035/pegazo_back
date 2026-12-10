@@ -12,6 +12,8 @@ import { CaficultoresController } from './caficultores/caficultores.controller';
 import { CaficultoresService } from './caficultores/caficultores.service';
 import { ProductosCafeController } from './productos-cafe/productos-cafe.controller';
 import { ProductosCafeService } from './productos-cafe/productos-cafe.service';
+import { PanelMarcaController } from './panel-marca/panel-marca.controller';
+import { PanelMarcaService } from './panel-marca/panel-marca.service';
 
 // Marketplace del café ("De la Finca a tu Taza"), tipo CAFE_MARKETPLACE.
 // Todo el módulo responde solo para empresas de ese tipo (CafeMarketplaceGuard).
@@ -23,6 +25,7 @@ import { ProductosCafeService } from './productos-cafe/productos-cafe.service';
     MarcasController,
     CaficultoresController,
     ProductosCafeController,
+    PanelMarcaController,
   ],
   providers: [
     PrismaService,
@@ -32,6 +35,7 @@ import { ProductosCafeService } from './productos-cafe/productos-cafe.service';
     ColeccionesService,
     CaficultoresService,
     ProductosCafeService,
+    PanelMarcaService,
     { provide: APP_INTERCEPTOR, useClass: RolesMarcaInterceptor },
   ],
 })
