@@ -471,6 +471,11 @@ export class WebsiteService {
         websiteEnabled: true,
         status: 'ACTIVO',
       },
+      // Esta empresa viaja completa a la tienda pública (GET /website/config):
+      // el token del webhook de consignaciones nunca debe salir.
+      omit: {
+        bankNotifyToken: true,
+      },
       include: {
         websiteSetting: {
           include: {
