@@ -35,7 +35,9 @@ describe('AuthService.registerBusiness · marketplace del café', () => {
     const prisma: any = {
       user: { findUnique: jest.fn().mockResolvedValue(null) },
       businessTypeConfig: {
-        findUnique: jest.fn().mockResolvedValue({ active: true, defaults: null }),
+        findUnique: jest
+          .fn()
+          .mockResolvedValue({ active: true, defaults: null }),
       },
       $transaction: jest.fn((fn: any) => fn(tx)),
     };

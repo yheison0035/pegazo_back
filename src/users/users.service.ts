@@ -124,7 +124,12 @@ export class UsersService {
     const role = this.assertAssignableRole(dto.role || Role.ASESOR);
     // Roles de marca solo en el marketplace del café (y con sede); allí no se
     // asigna ADMIN. Para los demás roles/tipos no cambia nada.
-    await assertRolAsignableEnEmpresa(this.prisma, companyId, role, dto.localId);
+    await assertRolAsignableEnEmpresa(
+      this.prisma,
+      companyId,
+      role,
+      dto.localId,
+    );
 
     const exists = await this.prisma.user.findUnique({ where: { email } });
     if (exists) throw new ConflictException('Ya existe una cuenta con ese correo.');
