@@ -113,7 +113,9 @@ export class AuthController {
   @UseGuards(JwtAuthGuard)
   @Patch('me')
   async updateProfile(@Req() req, @Body() data: UpdateUserDto) {
-    return this.usersService.updateUser(req.user.id, data, req.user);
+    // Autoservicio: solo datos personales. Rol, sede, correo, estado y empresa
+    // se ignoran aunque lleguen en el body.
+    return this.usersService.updateOwnProfile(req.user, data);
   }
 
   @UseGuards(JwtAuthGuard)
