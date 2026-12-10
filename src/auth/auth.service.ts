@@ -19,6 +19,7 @@ import { WhatsappService } from '@/mail/whatsapp.service';
 import { RegisterBusinessDto } from './dto/register-business.dto';
 import { CouponsService } from '@/coupons/coupons.service';
 import { randomInt } from 'crypto';
+import { esTipoCafeMarketplace } from '@/cafe-marketplace/common/es-cafe-marketplace.util';
 
 @Injectable()
 export class AuthService {
@@ -230,6 +231,11 @@ export class AuthService {
     // Tipo de negocio válido: si tiene fila de config manda su estado (un base
     // desactivado queda inválido); sin fila, se acepta solo si es base del enum.
     if (dto.type) {
+      // El marketplace del café no admite auto-registro: la empresa la crea la
+      // plataforma y las marcas las da de alta su SUPER_ADMIN.
+      if (esTipoCafeMarketplace(dto.type)) {
+        throw new BadRequestException('Tipo de negocio no válido.');
+      }
       const cfg = await this.prisma.businessTypeConfig.findUnique({
         where: { type: dto.type },
         select: { active: true },

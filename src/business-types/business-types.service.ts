@@ -10,6 +10,7 @@ import {
   BUSINESS_TYPE_LABELS,
   BUSINESS_TYPE_MODULES,
 } from './business-types.seed';
+import { esTipoCafeMarketplace } from '@/cafe-marketplace/common/es-cafe-marketplace.util';
 
 @Injectable()
 export class BusinessTypesService {
@@ -76,6 +77,9 @@ export class BusinessTypesService {
       return t ? t.charAt(0).toUpperCase() + t.slice(1) : t;
     };
     const data = items
+      // El marketplace del café no se ofrece en la landing (sin registro
+      // público): su única empresa la crea la plataforma.
+      .filter((it) => !esTipoCafeMarketplace(it.type))
       .map((it) => {
         const mods = Array.isArray(it.modules) ? it.modules : [];
         const mode =

@@ -19,6 +19,7 @@ import {
 import { applyLocalFilter } from '@/common/local-filter.util';
 import { PlanLimitsService } from '@/common/plan-limits.service';
 import { PlansConfigService } from '@/common/plans-config.service';
+import { assertRolAsignableEnEmpresa } from '@/cafe-marketplace/common/roles-marca.util';
 
 @Injectable()
 export class UsersService {
@@ -121,6 +122,9 @@ export class UsersService {
       );
     }
     const role = this.assertAssignableRole(dto.role || Role.ASESOR);
+    // Roles de marca solo en el marketplace del café (y con sede); allí no se
+    // asigna ADMIN. Para los demás roles/tipos no cambia nada.
+    await assertRolAsignableEnEmpresa(this.prisma, companyId, role, dto.localId);
 
     const exists = await this.prisma.user.findUnique({ where: { email } });
     if (exists) throw new ConflictException('Ya existe una cuenta con ese correo.');
@@ -183,7 +187,7 @@ export class UsersService {
     }
     const current = await this.prisma.user.findUnique({
       where: { id },
-      select: { id: true, role: true, companyId: true },
+      select: { id: true, role: true, companyId: true, localId: true },
     });
     if (!current) throw new NotFoundException('Usuario no encontrado');
     if (current.role === Role.SUPER_PLATFORM_ADMIN) {
@@ -211,6 +215,20 @@ export class UsersService {
 
     if (dto.role !== undefined) {
       const role = this.assertAssignableRole(dto.role);
+      // Marketplace del café: misma regla que al crear (sede efectiva: si
+      // cambia de empresa, la sede se limpia).
+      const sedeFinal =
+        data.localId === null
+          ? null
+          : dto.localId !== undefined
+            ? dto.localId
+            : current.localId;
+      await assertRolAsignableEnEmpresa(
+        this.prisma,
+        targetCompanyId,
+        role,
+        sedeFinal,
+      );
       if (role === Role.SUPER_ADMIN) {
         const ya = await this.prisma.user.findFirst({
           where: {
@@ -691,6 +709,15 @@ export class UsersService {
         );
       }
 
+      // Marketplace del café: los roles de marca solo existen allí y exigen
+      // sede (su marca); allí no se asigna ADMIN. Otros roles/tipos: sin cambio.
+      await assertRolAsignableEnEmpresa(
+        this.prisma,
+        user.companyId,
+        requested,
+        dto.localId,
+      );
+
       // Solo puede haber UN SUPER_ADMIN por empresa (el administrador principal
       // que se crea con la empresa). No se permiten más.
       if (requested === Role.SUPER_ADMIN && user.companyId) {
@@ -769,6 +796,17 @@ export class UsersService {
     });
 
     if (!found) throw new NotFoundException('Usuario no encontrado');
+
+    // Marketplace del café: misma regla de roles de marca que al crear. Solo
+    // consulta la BD si el rol pedido es de marca o ADMIN.
+    if (dto.role !== undefined && dto.role !== null) {
+      await assertRolAsignableEnEmpresa(
+        this.prisma,
+        found.companyId,
+        dto.role,
+        dto.localId !== undefined ? dto.localId : found.localId,
+      );
+    }
 
     // Aislamiento por local: un rol de sede (ADMIN) solo edita personal de SU
     // local, no puede moverlo a otra sede ni hacerlo administrador.

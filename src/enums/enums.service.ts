@@ -9,6 +9,7 @@ import {
   BusinessType,
 } from '@prisma/client';
 import { PrismaService } from '@/prisma.service';
+import { esRolMarca } from '@/cafe-marketplace/common/roles-marca.util';
 
 @Injectable()
 export class EnumsService {
@@ -26,12 +27,14 @@ export class EnumsService {
     // - SUPER_PLATFORM_ADMIN: rol de plataforma, solo existe uno (el dueño).
     // - SUPER_ADMIN: administrador principal, se crea automáticamente con la
     //   empresa y solo puede haber uno por empresa.
+    // - Roles de marca (MARCA_ALIADA, OPERADOR_MARCA): solo existen en el
+    //   marketplace del café; ese módulo los ofrece en GET /cafe-mkt/roles.
     const noAsignables: Role[] = [
       Role.SUPER_PLATFORM_ADMIN,
       Role.SUPER_ADMIN,
     ];
     return this.mapEnumToOptions(Role).filter(
-      (r) => !noAsignables.includes(r.id as Role),
+      (r) => !noAsignables.includes(r.id as Role) && !esRolMarca(r.id),
     );
   }
 
