@@ -124,6 +124,15 @@ export class UpdateWebsiteDto {
   @IsInt()
   ecommerceLocalId?: number;
 
+  /**
+   * Interruptor global de la cantidad que usa la TIENDA ONLINE:
+   *  - true  => usa la "Cantidad tienda online" de cada producto.
+   *  - false => usa el STOCK REAL de bodega para todos los productos.
+   */
+  @IsOptional()
+  @IsBoolean()
+  ecommerceUseOnlineStock?: boolean;
+
   /* ---------- Infraestructura (solo plataforma) ---------- */
 
   @IsOptional()

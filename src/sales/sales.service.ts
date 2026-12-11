@@ -678,12 +678,27 @@ export class SalesService {
         where: { id: variantId },
         select: {
           onlineStock: true,
-          inventory: { select: { id: true, onlineStock: true } },
+          inventory: {
+            select: {
+              id: true,
+              onlineStock: true,
+              local: {
+                select: {
+                  company: { select: { ecommerceUseOnlineStock: true } },
+                },
+              },
+            },
+          },
         },
       });
+      // Interruptor global "Cantidad tienda online": si está APAGADO, se ignora
+      // el bucket virtual y el stock se devuelve al STOCK REAL (igual que el
+      // descuento al pagar/crear el pedido con el interruptor apagado).
+      const useBucket =
+        variant?.inventory?.local?.company?.ecommerceUseOnlineStock !== false;
       // Precedencia del bucket: color (variante) → producto. Se devuelve a ESE
       // bucket que fue el que se descontó; nunca al stock real cuando hay bucket.
-      if (variant && variant.onlineStock != null) {
+      if (useBucket && variant && variant.onlineStock != null) {
         await tx.inventoryVariant.update({
           where: { id: variantId },
           data: { onlineStock: { increment: quantity } },
@@ -691,7 +706,7 @@ export class SalesService {
         return;
       }
       const inv = variant?.inventory;
-      if (inv && inv.onlineStock != null) {
+      if (useBucket && inv && inv.onlineStock != null) {
         await tx.inventory.update({
           where: { id: inv.id },
           data: { onlineStock: { increment: quantity } },

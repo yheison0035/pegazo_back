@@ -255,6 +255,8 @@ export class WebsiteService {
         email: true,
         domain: true,
         websiteEnabled: true,
+        // Interruptor global de la cantidad de la tienda online (ver schema).
+        ecommerceUseOnlineStock: true,
         websiteName: true,
         favicon: true,
         theme: true,

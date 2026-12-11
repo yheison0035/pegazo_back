@@ -217,6 +217,14 @@ export class WompiController {
         },
       });
 
+      // Interruptor global "Cantidad tienda online": si está APAGADO, se ignora
+      // el bucket virtual y se descuenta el STOCK REAL (igual que el checkout).
+      const company = await db.company.findUnique({
+        where: { id: companyId },
+        select: { ecommerceUseOnlineStock: true },
+      });
+      const useBucket = company?.ecommerceUseOnlineStock !== false;
+
       const sinStock: string[] = [];
       for (const it of items) {
         if (!it.inventoryVariantId) continue;
@@ -224,7 +232,7 @@ export class WompiController {
         if (inv?.trackStock === false) continue;
         // Precedencia del bucket virtual: color (variante) → producto → stock
         // real. Nunca se toca el stock real cuando hay bucket.
-        if (it.variant?.onlineStock != null) {
+        if (useBucket && it.variant?.onlineStock != null) {
           const dec = await db.inventoryVariant.updateMany({
             where: {
               id: it.inventoryVariantId,
@@ -237,7 +245,7 @@ export class WompiController {
           }
           continue;
         }
-        if (inv?.onlineStock != null) {
+        if (useBucket && inv?.onlineStock != null) {
           const dec = await db.inventory.updateMany({
             where: { id: inv.id, onlineStock: { gte: it.quantity } },
             data: { onlineStock: { decrement: it.quantity } },
