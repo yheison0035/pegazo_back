@@ -140,6 +140,21 @@ export class EcommerceService {
     );
   }
 
+  // Interruptor global "Cantidad tienda online" (Company.ecommerceUseOnlineStock).
+  // Si está APAGADO, neutraliza el bucket online (del producto y de sus variantes)
+  // en los objetos YA cargados, para que TODA la lógica de stock (displayStock,
+  // colores, backorder…) use el STOCK REAL. Encendido (default) = sin cambios.
+  // Muta y devuelve la misma lista por conveniencia.
+  private applyStockMode(company: any, products: any[]): any[] {
+    if (company?.ecommerceUseOnlineStock !== false) return products;
+    for (const p of products || []) {
+      if (!p) continue;
+      p.onlineStock = null;
+      for (const v of p.variants || []) if (v) v.onlineStock = null;
+    }
+    return products;
+  }
+
   // ¿El nombre de color es un placeholder "sin color real"? El CRM guarda 'ÚNICO'
   // cuando el producto no maneja color. La tienda lo oculta del selector.
   private isPlaceholderColor(raw: any): boolean {
@@ -260,6 +275,11 @@ export class EcommerceService {
       },
     });
 
+    this.applyStockMode(
+      website.company,
+      categories.flatMap((c) => c.inventories || []),
+    );
+
     const data = categories.map((category) => ({
       id: category.id,
       name: category.name,
@@ -341,6 +361,20 @@ export class EcommerceService {
         },
       },
     });
+
+    // Respeta el interruptor global "Cantidad tienda online" de la empresa dueña
+    // de estos productos (favoritos no trae WebsiteContext: lo saco por el local).
+    const favLocalId = favorites.find((f) => f.inventory)?.inventory?.localId;
+    if (favLocalId != null) {
+      const local = await this.prisma.local.findUnique({
+        where: { id: favLocalId },
+        select: { company: { select: { ecommerceUseOnlineStock: true } } },
+      });
+      this.applyStockMode(
+        local?.company,
+        favorites.map((f) => f.inventory).filter(Boolean),
+      );
+    }
 
     const data = favorites
       .filter((f) => f.inventory && f.inventory.status === 'ACTIVO')
@@ -546,6 +580,8 @@ export class EcommerceService {
       },
     });
 
+    this.applyStockMode(website.company, fullProducts);
+
     const data = fullProducts.map((product) => {
       const colors = this.displayColors(product);
 
@@ -600,6 +636,8 @@ export class EcommerceService {
       },
     });
 
+    this.applyStockMode(website.company, products);
+
     return {
       success: true,
       data: products.map((product) => {
@@ -653,6 +691,8 @@ export class EcommerceService {
       },
     });
 
+    this.applyStockMode(website.company, products);
+
     return {
       success: true,
       data: products.map((product) => {
@@ -704,6 +744,8 @@ export class EcommerceService {
       },
     });
 
+    this.applyStockMode(website.company, products);
+
     return {
       success: true,
       data: products.map((product) => {
@@ -753,6 +795,8 @@ export class EcommerceService {
     });
 
     if (products.length === 0) return { success: true, data: [] };
+
+    this.applyStockMode(website.company, products);
 
     // Unidades vendidas por variante (solo de este catálogo).
     const variantIds = products.flatMap((p) => p.variants.map((v) => v.id));
@@ -973,6 +1017,8 @@ export class EcommerceService {
       ...(take ? { take } : {}),
     });
 
+    this.applyStockMode(website.company, products);
+
     /** MÁS VENDIDOS PRIMERO.
      * - mode 'bestsellers': la sección/página de más vendidos (tope 30).
      * - catálogo de categoría SIN orden elegido: por defecto los más vendidos
@@ -1116,6 +1162,8 @@ export class EcommerceService {
       return { success: false, data: null };
     }
 
+    this.applyStockMode(website.company, [product]);
+
     // Misma resolución por color que el listado (bucket por color → bucket del
     // producto → stock real), para que la ficha y las tarjetas coincidan.
     const colors = this.displayColors(product);
@@ -1236,6 +1284,8 @@ export class EcommerceService {
       },
     });
 
+    this.applyStockMode(website.company, products);
+
     // 4. Formatear respuesta
     const data = products.map((product) => {
       const stock = this.displayStock(product);
@@ -1335,6 +1385,8 @@ export class EcommerceService {
         category: { select: { name: true } },
       },
     });
+
+    this.applyStockMode(website.company, products);
 
     const items = products
       .filter((p) => p.slug && p.category?.name)
@@ -1559,6 +1611,9 @@ export class EcommerceService {
       // (APPROVED). Así, si el cliente no paga, no se pierde inventario ni el
       // pedido aparece en el CRM. Contra entrega (EFECTIVO) sí descuenta ya.
       const isOnline = dto.paymentMethod === 'TRANSFERENCIA';
+      // Interruptor global "Cantidad tienda online": si está APAGADO, el checkout
+      // ignora el bucket online y valida/descuenta contra el STOCK REAL.
+      const useBucket = website.company?.ecommerceUseOnlineStock !== false;
       let total = 0;
       const itemsData: any[] = [];
 
@@ -1591,11 +1646,11 @@ export class EcommerceService {
         // producto → STOCK REAL (sincronizado al inventario). Un bucket fijado es
         // un tope explícito; sin bucket se usa y se descuenta el stock real.
         const variantOnline: number | null =
-          variant.onlineStock != null
+          useBucket && variant.onlineStock != null
             ? Math.max(0, Math.floor(Number(variant.onlineStock)))
             : null;
         const productOnline: number | null =
-          variant.inventory.onlineStock != null
+          useBucket && variant.inventory.onlineStock != null
             ? variant.inventory.onlineStock
             : null;
         const realStock = Math.max(0, Number(variant.stock) || 0);
