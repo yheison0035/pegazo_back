@@ -2105,6 +2105,11 @@ export class EcommerceService {
 
     // Asegura un token para el enlace de confirmación y marca PENDIENTE (si aún
     // no estaba definido). No pisa un pedido ya CONFIRMADO.
+    // Pago en línea Y contra entrega pasan por la MISMA página de revisión: el
+    // cliente verifica sus datos (dirección, productos, totales) y confirma. Queda
+    // PENDIENTE_CONFIRMAR hasta que toque el enlace. (El pago en línea solo cambia
+    // el texto del mensaje, no el flujo: "pago aprobado, revisa y confirma".)
+    const isPaidOnline = sale.paymentStatus === 'PAGADA';
     let token = sale.confirmToken;
     if (!token) {
       token = randomBytes(16).toString('hex');
@@ -2144,8 +2149,7 @@ export class EcommerceService {
     // Nombre público de la tienda (va en el WhatsApp porque el número puede ser
     // el central de Pegazo y el cliente debe saber de qué tienda es su pedido).
     const storeName = company.mailFromName || company.name || 'tu tienda';
-    // Pago en línea ya aprobado (el webhook lo marca PAGADA) vs contra entrega.
-    const isPaidOnline = sale.paymentStatus === 'PAGADA';
+    // isPaidOnline (pago en línea ya aprobado vs contra entrega) se calculó arriba.
     const items = (sale.items || []).map((it: any) => ({
       name: it.variant?.inventory?.name || 'Producto',
       quantity: it.quantity,
@@ -2201,7 +2205,12 @@ export class EcommerceService {
     // Usa el WhatsApp propio de la empresa si lo tiene; si no, el central de
     // Pegazo (env). Así la confirmación se envía aunque el cliente no monte nada.
     const wa = this.resolveWhatsapp(company);
-    if (this.whatsapp && wa && wa.orderTemplate && ec?.phone) {
+    // Pago en línea YA pagado: si hay plantilla de "pago aprobado", se usa esa
+    // (con botón de rastreo) en vez de la de "confirmar pedido". Si no está
+    // configurada, cae al flujo normal de confirmación.
+    const usePaidTemplate = isPaidOnline && !!wa?.paidTemplate;
+    const waTemplate = usePaidTemplate ? wa!.paidTemplate : wa?.orderTemplate;
+    if (this.whatsapp && wa && waTemplate && ec?.phone) {
       const itemsSummary = items
         .map((i: any) => `${i.quantity}x ${i.name}`)
         .join(', ')
@@ -2222,7 +2231,7 @@ export class EcommerceService {
       await this.whatsapp.sendOrderTemplate({
         token: wa.token,
         phoneId: wa.phoneId,
-        template: wa.orderTemplate,
+        template: waTemplate,
         lang: wa.lang,
         to: ec.phone,
         // Parámetros del cuerpo (en orden): tienda, nombre, código, productos,
@@ -2240,8 +2249,9 @@ export class EcommerceService {
           addressStr,
         ],
         headerImageUrl: headerImage,
-        // Sufijo del botón URL dinámico = el token (la plantilla define la base
-        // https://<dominio>/pedido/confirmar?t=).
+        // Botón URL dinámico = el TOKEN (ambas plantillas llevan a la página de
+        // revisión: base https://<dominio>/pedido/confirmar?t=). La plantilla de
+        // "pago aprobado" solo cambia el texto; el flujo de revisión es el mismo.
         buttonUrlSuffix: token,
       });
     }
@@ -2255,6 +2265,9 @@ export class EcommerceService {
     token: string;
     phoneId: string;
     orderTemplate: string | null;
+    // Plantilla para pedidos YA PAGADOS en línea ("pago aprobado", con botón de
+    // rastreo en vez de "confirmar"). Null = usar el flujo de confirmación normal.
+    paidTemplate: string | null;
     confirmedTemplate: string | null;
     lang: string;
   } | null {
@@ -2268,6 +2281,7 @@ export class EcommerceService {
         token: company.whatsappToken,
         phoneId: company.whatsappPhoneId,
         orderTemplate: company.whatsappOrderTemplate,
+        paidTemplate: company.whatsappPaidTemplate || null,
         confirmedTemplate: company.whatsappConfirmedTemplate || null,
         lang: company.whatsappLang || 'es',
       };
@@ -2281,6 +2295,7 @@ export class EcommerceService {
         token,
         phoneId,
         orderTemplate,
+        paidTemplate: process.env.WA_PEGAZO_PAID_TEMPLATE || null,
         confirmedTemplate: process.env.WA_PEGAZO_CONFIRMED_TEMPLATE || null,
         lang: process.env.WA_PEGAZO_LANG || 'es',
       };
