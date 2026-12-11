@@ -2206,20 +2206,38 @@ export class EcommerceService {
         .map((i: any) => `${i.quantity}x ${i.name}`)
         .join(', ')
         .slice(0, 400);
+      // Resumen "tipo recibo": subtotal, envío, total, pago y dirección. Todos
+      // en una sola línea (los parámetros de plantilla no admiten saltos de línea).
+      const subtotalStr = this.formatCop(subtotal != null ? subtotal : total);
+      const shippingStr =
+        shippingCost == null
+          ? 'Por confirmar'
+          : shippingCost > 0
+            ? this.formatCop(shippingCost)
+            : 'Gratis';
+      const payStr = isPaidOnline
+        ? 'Pagado en línea'
+        : 'Contra entrega (pagas al recibir)';
+      const addressStr = address || 'Por confirmar';
       await this.whatsapp.sendOrderTemplate({
         token: wa.token,
         phoneId: wa.phoneId,
         template: wa.orderTemplate,
         lang: wa.lang,
         to: ec.phone,
-        // Parámetros del cuerpo (ver guía): tienda, nombre, código, productos,
-        // total. La tienda va primero porque el número puede ser el de Pegazo.
+        // Parámetros del cuerpo (en orden): tienda, nombre, código, productos,
+        // subtotal, envío, total, pago, dirección. La tienda va primero porque el
+        // número puede ser el central de Pegazo.
         bodyParams: [
           storeName,
           customerName || 'Hola',
           sale.code,
           itemsSummary || 'tu pedido',
+          subtotalStr,
+          shippingStr,
           this.formatCop(total),
+          payStr,
+          addressStr,
         ],
         headerImageUrl: headerImage,
         // Sufijo del botón URL dinámico = el token (la plantilla define la base
@@ -2342,6 +2360,10 @@ export class EcommerceService {
         to: ec.phone,
         // Parámetros del cuerpo: tienda, nombre y código del pedido.
         bodyParams: [storeName, customerName || 'Hola', sale.code],
+        // Botón "Seguir mi pedido": deep-link al rastreador de la tienda
+        // (https://<dominio>/?pedido=<code>) que abre el modal con el código
+        // puesto. El sufijo dinámico del botón = el código del pedido.
+        buttonUrlSuffix: sale.code,
       });
     }
   }
