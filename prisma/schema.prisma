@@ -413,6 +413,10 @@ model Company {
   websiteName         String?
   favicon             String?
   theme               String  @default("default")
+  // Paquete de DISEÑO de la tienda (distinto de `theme`, que es solo la paleta).
+  // Es de pago: solo la plataforma (Pegazo) lo cambia tras la compra; la empresa
+  // no puede activarlo sola (no está en UpdateWebsiteDto). "default" = diseño base.
+  themePackage        String  @default("default")
   fontFamily          String? // tipografía de la tienda (clave, no la fuente completa)
   primaryColor        String?
   secondaryColor      String?
