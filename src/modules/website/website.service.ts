@@ -260,6 +260,8 @@ export class WebsiteService {
         websiteName: true,
         favicon: true,
         theme: true,
+        // Paquete de diseño (solo lectura para el CRM: lo activa la plataforma).
+        themePackage: true,
         fontFamily: true,
         primaryColor: true,
         secondaryColor: true,
