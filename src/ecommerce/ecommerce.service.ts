@@ -2154,7 +2154,12 @@ export class EcommerceService {
     }));
     // Foto de cabecera para el WhatsApp: la del primer producto (las plantillas
     // de Meta solo admiten UNA imagen en la cabecera).
-    const headerImage = items.find((i: any) => i.image)?.image || null;
+    // Cabecera de la plantilla (imagen): foto del primer producto con imagen; si
+    // ninguno tiene, el logo de la tienda como respaldo para que la plantilla con
+    // cabecera de imagen nunca falle por falta de parámetro. Null solo si tampoco
+    // hay logo (entonces la plantilla no debe declarar cabecera de imagen).
+    const headerImage =
+      items.find((i: any) => i.image)?.image || company?.logo || null;
 
     // ---- CORREO (siempre que haya email) ----
     if (ec?.email) {
