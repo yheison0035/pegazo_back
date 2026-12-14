@@ -90,7 +90,14 @@ export class BankService {
         where: { bankNotifyToken: token, bankNotifyEnabled: true },
         select: { id: true, name: true, bankIdentifier: true },
       });
-      if (companies.length === 0) throw new NotFoundException('Token no válido');
+      if (companies.length === 0) {
+        // Token que no corresponde a ninguna empresa/sede activa: casi siempre
+        // es un cliente que regeneró el enlace pero NO actualizó el ayudante y
+        // sigue enviando al token viejo. Lo registramos para que la plataforma
+        // lo detecte y le avise. No debe tumbar el webhook.
+        await this.recordInvalidToken(token, p?.raw).catch(() => null);
+        throw new NotFoundException('Token no válido');
+      }
 
       target = companies[0];
       if (companies.length > 1) {
@@ -270,23 +277,123 @@ export class BankService {
     return { success: true, data: { enabled: false, scope: 'company' } };
   }
 
-  // Genera un token NUEVO (si el anterior se filtró).
+  // Genera un token NUEVO (si el anterior se filtró). Guarda el token ANTERIOR
+  // como `prevToken` para poder detectar ayudantes/Apps Script desactualizados.
   async regenerate(user: any, dto: any = {}) {
     const token = randomBytes(24).toString('hex');
     const lid = await this.resolveConfigLocal(user, dto?.localId);
     if (lid) {
+      const existing = await this.prisma.localBankNotify.findUnique({
+        where: { localId: lid },
+        select: { token: true },
+      });
+      const prev = existing?.token && existing.token !== token ? existing.token : undefined;
+      // Si el token anterior quedó atribuido en un registro de inválidos, se
+      // limpia esa atribución (ya no es un enlace vivo que apunta a esta sede).
+      if (prev) await this.clearInvalidHit(prev);
       await this.prisma.localBankNotify.upsert({
         where: { localId: lid },
-        update: { token, enabled: true },
+        update: { token, enabled: true, ...(prev ? { prevToken: prev } : {}) },
         create: { localId: lid, companyId: user.companyId, token, enabled: true },
       });
       return { success: true, data: { enabled: true, token, scope: 'local', localId: lid } };
     }
+    const company = await this.prisma.company.findUnique({
+      where: { id: user.companyId },
+      select: { bankNotifyToken: true },
+    });
+    const prev =
+      company?.bankNotifyToken && company.bankNotifyToken !== token
+        ? company.bankNotifyToken
+        : undefined;
+    if (prev) await this.clearInvalidHit(prev);
     await this.prisma.company.update({
       where: { id: user.companyId },
-      data: { bankNotifyToken: token, bankNotifyEnabled: true },
+      data: {
+        bankNotifyToken: token,
+        bankNotifyEnabled: true,
+        ...(prev ? { bankNotifyPrevToken: prev } : {}),
+      },
     });
     return { success: true, data: { enabled: true, token, scope: 'company' } };
+  }
+
+  // Registra (o incrementa) un golpe al webhook con token inválido. Intenta
+  // atribuirlo a la empresa/sede cuyo token ANTERIOR coincide (enlace viejo).
+  private async recordInvalidToken(token: string, raw?: string | null) {
+    if (!token) return;
+
+    // Atribución: ¿de quién era este token antes de regenerar?
+    let companyId: number | null = null;
+    let localId: number | null = null;
+    const local = await this.prisma.localBankNotify.findFirst({
+      where: { prevToken: token },
+      select: { localId: true, companyId: true },
+    });
+    if (local) {
+      companyId = local.companyId;
+      localId = local.localId;
+    } else {
+      const company = await this.prisma.company.findFirst({
+        where: { bankNotifyPrevToken: token },
+        select: { id: true },
+      });
+      if (company) companyId = company.id;
+    }
+
+    const lastRaw = raw ? String(raw).slice(0, 500) : null;
+    const now = new Date();
+    await this.prisma.bankInvalidHit.upsert({
+      where: { token },
+      update: {
+        hits: { increment: 1 },
+        lastSeenAt: now,
+        ...(companyId != null ? { companyId } : {}),
+        ...(localId != null ? { localId } : {}),
+        ...(lastRaw ? { lastRaw } : {}),
+      },
+      create: { token, companyId, localId, lastRaw },
+    });
+  }
+
+  // Al regenerar, el token viejo ya no apunta a nadie: si tenía un registro de
+  // inválidos, se borra (el cliente ya lo resolvió o va a resolverlo).
+  private async clearInvalidHit(token: string) {
+    if (!token) return;
+    await this.prisma.bankInvalidHit
+      .deleteMany({ where: { token } })
+      .catch(() => null);
+  }
+
+  // SOLO plataforma: lista los enlaces desactualizados detectados, con el nombre
+  // de la empresa cuando se pudo atribuir, para avisarle al cliente.
+  async platformInvalidHits() {
+    const hits = await this.prisma.bankInvalidHit.findMany({
+      orderBy: { lastSeenAt: 'desc' },
+      take: 200,
+    });
+    const ids = Array.from(
+      new Set(hits.map((h) => h.companyId).filter((x): x is number => x != null)),
+    );
+    const companies = ids.length
+      ? await this.prisma.company.findMany({
+          where: { id: { in: ids } },
+          select: { id: true, name: true, phone: true, email: true },
+        })
+      : [];
+    const byId = new Map(companies.map((c) => [c.id, c]));
+    return {
+      success: true,
+      data: hits.map((h) => ({
+        id: h.id,
+        token: h.token,
+        hits: h.hits,
+        firstSeenAt: h.firstSeenAt,
+        lastSeenAt: h.lastSeenAt,
+        company: h.companyId != null ? byId.get(h.companyId) || null : null,
+        lastRaw: h.lastRaw,
+      })),
+    };
   }
 
   async status(user: any, localId?: any) {

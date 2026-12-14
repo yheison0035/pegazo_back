@@ -548,6 +548,10 @@ model Company {
   // Secreto del webhook. NO es único: varias empresas que comparten el mismo
   // buzón/cuenta usan el mismo token y se distinguen por bankIdentifier.
   bankNotifyToken            String?
+  // Token ANTERIOR (tras regenerar). Sirve para detectar cuando el ayudante del
+  // cliente quedó desactualizado: si llega un POST con este token, sabemos qué
+  // empresa tiene el enlace viejo y lo registramos (BankInvalidHit).
+  bankNotifyPrevToken        String?
   // Cómo se identifica esta empresa en la notificación del banco (nombre y/o
   // llave del QR, separados por coma). Ej: "RAGNOR BARBER, @ragnorbarber".
   bankIdentifier             String?
@@ -594,11 +598,32 @@ model LocalBankNotify {
   companyId Int
   company   Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
   token     String   @unique
+  // Token anterior de esta sede (tras regenerar): detecta ayudantes viejos.
+  prevToken String?
   enabled   Boolean  @default(true)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@index([companyId])
+}
+
+// Registro de POSTs al webhook con un token que NO corresponde a ninguna
+// empresa/sede activa. Casi siempre significa que un cliente regeneró su enlace
+// pero NO actualizó el ayudante (Apps Script) y sigue enviando al token viejo.
+// La plataforma lo revisa para avisarle al cliente. Se atribuye a la empresa
+// cuando el token coincide con su `bankNotifyPrevToken`/`prevToken`.
+model BankInvalidHit {
+  id          Int      @id @default(autoincrement())
+  token       String   @unique
+  companyId   Int? // empresa atribuida (si el token era su token anterior)
+  localId     Int?
+  hits        Int      @default(1)
+  lastRaw     String? // último texto recibido (contexto, recortado)
+  firstSeenAt DateTime @default(now())
+  lastSeenAt  DateTime @default(now())
+
+  @@index([companyId])
+  @@index([lastSeenAt])
 }
 
 // Registro PERSISTENTE de correos del banco ya procesados por empresa. Sirve

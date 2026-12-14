@@ -68,6 +68,15 @@ export class BankController {
     return this.service.regenerate(req.user, body || {});
   }
 
+  // SOLO plataforma: enlaces desactualizados (clientes cuyo ayudante sigue
+  // enviando a un token viejo). Para avisarles que lo actualicen.
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('SUPER_PLATFORM_ADMIN')
+  @Get('platform/invalid-hits')
+  platformInvalidHits() {
+    return this.service.platformInvalidHits();
+  }
+
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(...OWNER_ROLES)
   @Get('status')
