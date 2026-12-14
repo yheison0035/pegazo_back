@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '@/prisma.service';
@@ -35,6 +36,7 @@ const ORDER_NOTIFY_ROLES = ['SUPER_ADMIN', 'ADMIN'];
 
 @Injectable()
 export class EcommerceService {
+  private readonly logger = new Logger(EcommerceService.name);
   // Los deps de avisos (realtime/notifications/push) son opcionales en los tests
   // (se instancia el servicio con menos args); en producción NestJS los inyecta.
   constructor(
@@ -2210,6 +2212,23 @@ export class EcommerceService {
     // configurada, cae al flujo normal de confirmación.
     const usePaidTemplate = isPaidOnline && !!wa?.paidTemplate;
     const waTemplate = usePaidTemplate ? wa!.paidTemplate : wa?.orderTemplate;
+    // Diagnóstico: por qué NO se envía el WhatsApp (los saltos silenciosos eran
+    // imposibles de depurar en producción).
+    if (!this.whatsapp) {
+      this.logger.warn(`[WA pedido ${sale.code}] servicio WhatsApp no disponible`);
+    } else if (!wa) {
+      this.logger.warn(
+        `[WA pedido ${sale.code}] sin config de WhatsApp (ni empresa ni envs WA_PEGAZO_*)`,
+      );
+    } else if (!waTemplate) {
+      this.logger.warn(
+        `[WA pedido ${sale.code}] fuente=${wa.source} sin plantilla (orderTemplate/paidTemplate vacíos)`,
+      );
+    } else if (!ec?.phone) {
+      this.logger.warn(
+        `[WA pedido ${sale.code}] el pedido no tiene teléfono del cliente`,
+      );
+    }
     if (this.whatsapp && wa && waTemplate && ec?.phone) {
       const itemsSummary = items
         .map((i: any) => `${i.quantity}x ${i.name}`)
@@ -2228,7 +2247,10 @@ export class EcommerceService {
         ? 'Pagado en línea'
         : 'Contra entrega (pagas al recibir)';
       const addressStr = address || 'Por confirmar';
-      await this.whatsapp.sendOrderTemplate({
+      this.logger.log(
+        `[WA pedido ${sale.code}] enviando fuente=${wa.source} plantilla=${waTemplate} lang=${wa.lang} a=${ec.phone}`,
+      );
+      const waOk = await this.whatsapp.sendOrderTemplate({
         token: wa.token,
         phoneId: wa.phoneId,
         template: waTemplate,
@@ -2254,6 +2276,9 @@ export class EcommerceService {
         // "pago aprobado" solo cambia el texto; el flujo de revisión es el mismo.
         buttonUrlSuffix: token,
       });
+      this.logger.log(
+        `[WA pedido ${sale.code}] resultado=${waOk ? 'ENVIADO' : 'RECHAZADO (ver error arriba)'}`,
+      );
     }
   }
 

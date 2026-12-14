@@ -144,9 +144,13 @@ export class WhatsappService {
       );
       if (!res.ok) {
         const txt = await res.text().catch(() => '');
-        this.logger.error(`Error WhatsApp pedido ${res.status}: ${txt}`);
+        this.logger.error(
+          `Error WhatsApp pedido ${res.status} (plantilla=${template}, a=${to}): ${txt}`,
+        );
         return false;
       }
+      const okTxt = await res.text().catch(() => '');
+      this.logger.log(`WhatsApp pedido aceptado (plantilla=${template}): ${okTxt}`);
       return true;
     } catch (e) {
       this.logger.error(`Fallo al enviar WhatsApp pedido: ${e}`);
