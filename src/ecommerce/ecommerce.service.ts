@@ -1463,7 +1463,22 @@ export class EcommerceService {
       },
       include: {
         items: {
-          include: { variant: { include: { inventory: true } } },
+          include: {
+            variant: {
+              include: {
+                inventory: {
+                  include: {
+                    images: {
+                      where: IMAGE_ONLY_WHERE,
+                      orderBy: { position: 'asc' },
+                      take: 1,
+                      select: { url: true },
+                    },
+                  },
+                },
+              },
+            },
+          },
         },
         shipment: true,
         ecommerceCustomer: {
@@ -1513,10 +1528,13 @@ export class EcommerceService {
     const amountToPay =
       sale.paymentMethod === 'EFECTIVO' && !paid ? total : 0;
 
-    // Tipo de entrega (se guardó en las notas del pedido como "Entrega: X").
+    // Tipo de entrega y tiempo estimado (se guardaron en las notas del pedido
+    // como "Entrega: X" y "Tiempo estimado: Y").
     let deliveryType: string | null = null;
     const m = /Entrega:\s*([^·]+)/.exec(sale.notes || '');
     if (m) deliveryType = m[1].trim();
+    const tm = /Tiempo estimado:\s*([^·]+)/.exec(sale.notes || '');
+    const estimatedTime = tm ? tm[1].trim() : null;
 
     return {
       success: true,
@@ -1527,12 +1545,19 @@ export class EcommerceService {
         }`.trim(),
         saleStatus: sale.saleStatus,
         shippingStatus: sale.shippingStatus,
+        // Estado de confirmación: la tienda muestra "Pendiente de confirmación"
+        // mientras el cliente no confirme (antes aparecía "empacando" de una).
+        confirmStatus: sale.confirmStatus,
         paymentStatus: sale.paymentStatus,
         paymentMethod: sale.paymentMethod,
         paymentMethodLabel,
         paymentStatusLabel,
         paid,
         deliveryType,
+        // Tiempo estimado (texto, p. ej. "2-4 días hábiles") + ciudad, para que
+        // la tienda calcule la fecha estimada de entrega.
+        estimatedTime,
+        city: sale.ecommerceCustomer?.city || null,
         subtotal,
         shippingCost,
         discountTotal,
@@ -1554,6 +1579,9 @@ export class EcommerceService {
         items: sale.items.map((i) => ({
           name: i.variant?.inventory?.name || 'Producto',
           quantity: i.quantity,
+          price: Number(i.price) || 0,
+          color: i.variant?.color || null,
+          image: firstImageUrl(i.variant?.inventory?.images) || null,
         })),
       },
     };
