@@ -6,6 +6,7 @@ import {
   ForbiddenException,
 } from '@nestjs/common';
 import { PrismaService } from '@/prisma.service';
+import { buildSaleInvoicePdf } from './invoice-pdf.util';
 import { CreateSaleDto, CreateSaleItemDto } from './dto/create-sale.dto';
 import { UpdateSaleDto } from './dto/update-sale.dto';
 import {
@@ -657,6 +658,79 @@ export class SalesService {
     await assertLocalAccess(this.prisma, user, order.localId);
 
     return { success: true, data: order };
+  }
+
+  // Envía la factura de una venta (normal o electrónica) como PDF adjunto al
+  // correo indicado. Usa el SMTP propio de la empresa si está configurado; si no,
+  // el correo central (Resend/Brevo).
+  async sendSaleInvoiceEmail(user: any, id: number, to: string) {
+    const email = String(to || '').trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      throw new BadRequestException('Correo inválido.');
+    }
+    const sale = await this.prisma.sale.findFirst({
+      where: { id, local: { is: { companyId: user.companyId } } },
+      include: {
+        items: {
+          include: {
+            variant: { include: { inventory: true } },
+            service: true,
+          },
+        },
+        customer: true,
+        ecommerceCustomer: true,
+        local: true,
+      },
+    });
+    if (!sale) throw new NotFoundException('Venta no encontrada');
+    await assertLocalAccess(this.prisma, user, sale.localId);
+
+    // La empresa (con su SMTP). mailPassword se omite globalmente, por eso se
+    // pide explícitamente con omit.
+    const company: any = await this.prisma.company.findUnique({
+      where: { id: sale.local.companyId },
+      omit: { mailPassword: false },
+    });
+    // Para el PDF, la empresa cuelga de local.company.
+    const saleForPdf: any = {
+      ...sale,
+      local: { ...sale.local, company },
+    };
+
+    const pdf = await buildSaleInvoicePdf(saleForPdf);
+    const companyName = company?.mailFromName || company?.name || 'Tienda';
+    const smtp = company?.mailHost
+      ? {
+          host: company.mailHost,
+          port: company.mailPort,
+          user: company.mailUser,
+          pass: company.mailPassword,
+          fromEmail: company.mailFromEmail,
+          fromName: company.mailFromName || company.name,
+        }
+      : undefined;
+    const number = sale.eInvoiceNumber || sale.code;
+    const subject = `Factura ${number} · ${companyName}`;
+    const html = `<div style="font-family:Arial,Helvetica,sans-serif;color:#1f2937;line-height:1.6">
+      <p>Hola,</p>
+      <p>Adjuntamos la factura <b>${number}</b> de tu compra en <b>${companyName}</b>.</p>
+      <p>Gracias por tu compra.</p>
+    </div>`;
+    const res = await this.mail.sendInvoiceEmail({
+      to: email,
+      subject,
+      html,
+      companyName,
+      smtp,
+      attachments: [
+        {
+          filename: `factura-${sale.code}.pdf`,
+          content: pdf.toString('base64'),
+          contentType: 'application/pdf',
+        },
+      ],
+    });
+    return { success: true, ...res, to: email };
   }
 
   // Actualiza el cumplimiento del pedido: estado de envío + datos de la guía

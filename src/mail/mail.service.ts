@@ -96,6 +96,7 @@ export class MailService {
     html: string;
     fromName?: string;
     replyTo?: string | null;
+    attachments?: { filename: string; content: string; contentType?: string }[];
   }) {
     const email = process.env.RESEND_FROM_EMAIL as string;
     const from = `${this.safeName(opts.fromName)} <${email}>`;
@@ -106,6 +107,12 @@ export class MailService {
       html: opts.html,
     };
     if (opts.replyTo) body.reply_to = opts.replyTo;
+    if (opts.attachments?.length) {
+      body.attachments = opts.attachments.map((a) => ({
+        filename: a.filename,
+        content: a.content, // base64
+      }));
+    }
 
     const res = await fetch('https://api.resend.com/emails', {
       method: 'POST',
@@ -134,6 +141,7 @@ export class MailService {
     html: string;
     fromName?: string;
     replyTo?: string | null;
+    attachments?: { filename: string; content: string; contentType?: string }[];
   }) {
     const body: any = {
       sender: {
@@ -145,6 +153,12 @@ export class MailService {
       htmlContent: opts.html,
     };
     if (opts.replyTo) body.replyTo = { email: opts.replyTo };
+    if (opts.attachments?.length) {
+      body.attachment = opts.attachments.map((a) => ({
+        name: a.filename,
+        content: a.content, // base64
+      }));
+    }
 
     const res = await fetch('https://api.brevo.com/v3/smtp/email', {
       method: 'POST',
@@ -394,11 +408,11 @@ export class MailService {
     const { to, subject, html, companyName, smtp, attachments } = opts;
 
     if (!smtp?.host && this.resendEnabled()) {
-      await this.sendViaResend({ to, subject, html, fromName: companyName });
+      await this.sendViaResend({ to, subject, html, fromName: companyName, attachments });
       return { ok: true, via: 'resend' };
     }
     if (!smtp?.host && this.brevoEnabled()) {
-      await this.sendViaBrevo({ to, subject, html, fromName: companyName });
+      await this.sendViaBrevo({ to, subject, html, fromName: companyName, attachments });
       return { ok: true, via: 'brevo' };
     }
     const resolved = this.resolveTransporter(smtp);
@@ -414,9 +428,11 @@ export class MailService {
       to,
       subject,
       html,
+      // content viene en base64 (p. ej. el PDF): nodemailer lo decodifica.
       attachments: attachments?.map((a) => ({
         filename: a.filename,
         content: a.content,
+        encoding: 'base64',
         contentType: a.contentType,
       })),
     });

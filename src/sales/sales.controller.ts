@@ -84,6 +84,17 @@ export class SalesController {
     return this.salesService.cancelOrder(id, req.user);
   }
 
+  // Envía la factura de una venta por correo (PDF adjunto) al correo indicado.
+  @Roles('SUPER_ADMIN', 'ADMIN', 'RECEPCIONISTA', 'ASESOR', 'VENTAS', 'CAJA')
+  @Post(':id/send-invoice')
+  sendSaleInvoice(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: { to?: string },
+    @Req() req,
+  ) {
+    return this.salesService.sendSaleInvoiceEmail(req.user, id, dto?.to || '');
+  }
+
   // ---- CARTERA / FIADO (antes de :id) ----
   @Roles('SUPER_ADMIN', 'ADMIN', 'RECEPCIONISTA', 'ASESOR', 'CAJA')
   @Get('receivables/list')
