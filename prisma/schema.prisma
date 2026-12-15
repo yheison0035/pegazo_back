@@ -194,6 +194,8 @@ enum BusinessType {
   TECNOLOGIA
   VETERINARIA
   FINANCIERA
+  // Inmobiliaria: catálogo de inmuebles + prospectos (dominio propio)
+  INMOBILIARIA
 }
 
 enum DiscountType {
@@ -540,6 +542,9 @@ model Company {
   loanProducts        LoanProduct[]
   loans               Loan[]
   creditProfiles      CustomerCreditProfile[]
+  properties          Property[]              @relation("CompanyProperties")
+  propertyOwners      PropertyOwner[]         @relation("CompanyPropertyOwners")
+  leads               Lead[]                  @relation("CompanyLeads")
 
   // Notificaciones de consignaciones a la cuenta del banco (SMS/correo reenviado).
   bankNotifyEnabled          Boolean @default(false)
@@ -714,6 +719,8 @@ model User {
   loanPayments              LoanPayment[]           @relation("LoanPaymentCreatedBy")
   loanPaymentsAnnulled      LoanPayment[]           @relation("LoanPaymentAnnulledBy")
   creditProfilesAsCollector CustomerCreditProfile[] @relation("CreditProfileCollector")
+  propertiesAsAgent         Property[]              @relation("PropertyAgent")
+  leadsAsAgent              Lead[]                  @relation("LeadAgent")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -2809,6 +2816,173 @@ model ClinicalConsent {
   createdAt    DateTime @default(now())
 
   @@index([companyId, customerId])
+}
+
+// ─────────────────────────────────────────────────────────────
+// INMOBILIARIA (vertical INMOBILIARIA). Dominio propio: inmuebles,
+// propietarios y prospectos (embudo comercial). No usa inventory/sales.
+// Fase actual: catálogo + prospectos/visitas. Contratos/recaudo: futuro.
+// ─────────────────────────────────────────────────────────────
+enum PropertyKind {
+  APARTAMENTO
+  APARTAESTUDIO
+  CASA
+  LOCAL
+  OFICINA
+  BODEGA
+  LOTE
+  FINCA
+  CONSULTORIO
+  OTRO
+}
+
+// Operación: en venta, en arriendo, o disponible para ambas.
+enum PropertyOperation {
+  VENTA
+  ARRIENDO
+  VENTA_ARRIENDO
+}
+
+enum PropertyStatus {
+  DISPONIBLE
+  RESERVADO
+  ARRENDADO
+  VENDIDO
+  INACTIVO
+}
+
+// Propietario del inmueble (dueño que entrega el inmueble a la inmobiliaria).
+model PropertyOwner {
+  id        Int     @id @default(autoincrement())
+  companyId Int
+  company   Company @relation("CompanyPropertyOwners", fields: [companyId], references: [id], onDelete: Cascade)
+
+  name     String
+  document String?
+  phone    String?
+  email    String?
+  address  String?
+  notes    String?
+
+  properties Property[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([companyId])
+}
+
+// Inmueble del catálogo. Precio de venta y/o canon de arriendo según operación.
+model Property {
+  id        Int     @id @default(autoincrement())
+  companyId Int
+  company   Company @relation("CompanyProperties", fields: [companyId], references: [id], onDelete: Cascade)
+
+  code      String? // referencia interna (opcional)
+  title     String
+  kind      PropertyKind      @default(APARTAMENTO)
+  operation PropertyOperation @default(VENTA)
+  status    PropertyStatus    @default(DISPONIBLE)
+
+  // Precios (según operación). salePrice = venta; rentPrice = canon mensual.
+  salePrice Decimal? @db.Decimal(14, 2)
+  rentPrice Decimal? @db.Decimal(14, 2)
+  adminFee  Decimal? @db.Decimal(14, 2) // administración mensual
+
+  // Características físicas.
+  area         Decimal? @db.Decimal(10, 2) // m² construidos
+  landArea     Decimal? @db.Decimal(10, 2) // m² de lote/terreno
+  bedrooms     Int?
+  bathrooms    Int?
+  parkingSpots Int?
+  stratum      Int? // estrato (1-6)
+  floor        Int? // piso
+  yearBuilt    Int?
+
+  // Ubicación.
+  city         String?
+  neighborhood String? // barrio / zona
+  address      String?
+  latitude     Decimal? @db.Decimal(10, 7)
+  longitude    Decimal? @db.Decimal(10, 7)
+
+  description String?
+  amenities   String[] @default([]) // ["Piscina", "Gimnasio", "Portería 24h", ...]
+  images      String[] @default([]) // URLs (Cloudinary)
+  featured    Boolean  @default(false)
+
+  ownerId Int?
+  owner   PropertyOwner? @relation(fields: [ownerId], references: [id], onDelete: SetNull)
+
+  // Asesor inmobiliario responsable.
+  agentId Int?
+  agent   User? @relation("PropertyAgent", fields: [agentId], references: [id], onDelete: SetNull)
+
+  leads Lead[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([companyId])
+  @@index([companyId, status])
+  @@index([ownerId])
+  @@index([agentId])
+}
+
+// Etapa del prospecto en el embudo comercial.
+enum LeadStage {
+  NUEVO
+  CONTACTADO
+  VISITA
+  OFERTA
+  CIERRE
+  PERDIDO
+}
+
+enum LeadInterest {
+  COMPRA
+  ARRIENDO
+}
+
+// Prospecto / interesado (CRM inmobiliario): qué busca, presupuesto y embudo.
+model Lead {
+  id        Int     @id @default(autoincrement())
+  companyId Int
+  company   Company @relation("CompanyLeads", fields: [companyId], references: [id], onDelete: Cascade)
+
+  name     String
+  phone    String?
+  email    String?
+  stage    LeadStage    @default(NUEVO)
+  interest LeadInterest @default(COMPRA)
+  source   String? // origen (referido, Facebook, portal, etc.)
+
+  // Qué busca.
+  budgetMin   Decimal?      @db.Decimal(14, 2)
+  budgetMax   Decimal?      @db.Decimal(14, 2)
+  desiredKind PropertyKind?
+  desiredCity String?
+  desiredZone String? // barrio / zona
+  bedroomsMin Int?
+  notes       String?
+
+  // Inmueble de interés (opcional) y asesor asignado.
+  propertyId Int?
+  property   Property? @relation(fields: [propertyId], references: [id], onDelete: SetNull)
+  agentId    Int?
+  agent      User?     @relation("LeadAgent", fields: [agentId], references: [id], onDelete: SetNull)
+
+  // Seguimiento.
+  lastContactAt DateTime?
+  nextActionAt  DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([companyId])
+  @@index([companyId, stage])
+  @@index([agentId])
+  @@index([propertyId])
 }
 
 // ─────────────────────────────────────────────────────────────

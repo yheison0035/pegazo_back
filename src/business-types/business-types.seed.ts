@@ -43,6 +43,7 @@ export const BUSINESS_TYPE_LABELS: Record<string, string> = {
   VETERINARIA: 'Veterinaria',
   ASADERO: 'Asadero / Pollería',
   FINANCIERA: 'Financiera / Créditos',
+  INMOBILIARIA: 'Inmobiliaria',
 };
 
 const RETAIL = [
@@ -205,5 +206,11 @@ export const BUSINESS_TYPE_MODULES: Record<string, string[]> = {
   FINANCIERA: [
     'locals', 'users', 'customers', 'prestamos', 'cash', 'expenses', 'payables',
     'employee-charges', 'statistics',
+  ],
+  // Inmobiliaria: catálogo de inmuebles + propietarios + prospectos (dominio
+  // propio). Sin inventory/sales. Contratos/recaudo: fase futura.
+  INMOBILIARIA: [
+    'locals', 'users', 'properties', 'property-owners', 'leads', 'customers',
+    'expenses', 'payables', 'statistics',
   ],
 };

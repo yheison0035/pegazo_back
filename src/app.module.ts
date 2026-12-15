@@ -29,6 +29,9 @@ import { AccountantModule } from './accountant/accountant.module';
 import { PartiesModule } from './parties/parties.module';
 import { LocalsModule } from './locals/locals.module';
 import { ProvidersModule } from './providers/providers.module';
+import { PropertiesModule } from './properties/properties.module';
+import { PropertyOwnersModule } from './property-owners/property-owners.module';
+import { LeadsModule } from './leads/leads.module';
 import { SalesModule } from './sales/sales.module';
 import { UsersModule } from './users/users.module';
 import { ConfigModule } from '@nestjs/config';
@@ -97,6 +100,9 @@ import { VersionModule } from './version/version.module';
     LoansModule,
     StorageModule,
     ParkingModule,
+    PropertiesModule,
+    PropertyOwnersModule,
+    LeadsModule,
     InventoryModule,
     SearchModule,
     StockRequestsModule,
