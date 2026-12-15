@@ -17,6 +17,7 @@ export const BUSINESS_TYPE_LABELS: Record<string, string> = {
   DROGUERIA: 'Droguería',
   ROPA: 'Ropa',
   CALZADO: 'Calzado',
+  ACCESORIOS: 'Accesorios y coleccionables',
   FRUVER: 'Fruver',
   FLORISTERIA: 'Floristería',
   PANALERIA: 'Pañalería',
@@ -66,6 +67,9 @@ export const BUSINESS_TYPE_MODULES: Record<string, string[]> = {
   DROGUERIA: RETAIL,
   ROPA: RETAIL,
   CALZADO: RETAIL,
+  // Accesorios / coleccionables: retail de mostrador (peluches, figuras de
+  // anime, vasos-figura, slime, llaveros) con marcas/franquicias y devoluciones.
+  ACCESORIOS: RETAIL,
   // Pañalería: retail con variantes (tallas/etapas de pañal, ropa de bebé) +
   // fidelización (cliente recurrente).
   PANALERIA: [...RETAIL, 'loyalty'],

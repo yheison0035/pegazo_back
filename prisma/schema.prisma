@@ -165,6 +165,8 @@ enum BusinessType {
   DROGUERIA
   ROPA
   CALZADO
+  // Accesorios / coleccionables (peluches, figuras, llaveros, slime, etc.)
+  ACCESORIOS
   FRUVER
   FLORISTERIA
   PANALERIA
