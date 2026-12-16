@@ -78,6 +78,11 @@ export class WhatsappBotService {
   get verifyToken(): string {
     return process.env.WHATSAPP_BOT_VERIFY_TOKEN || '';
   }
+  /** Phone number ID del número del bot. Se usa para que el webhook ignore
+   * mensajes dirigidos a OTROS números de la misma cuenta (p. ej. pedidos). */
+  get botPhoneId(): string {
+    return process.env.WHATSAPP_BOT_PHONE_ID || '';
+  }
   private get apiVersion(): string {
     return process.env.WHATSAPP_API_VERSION || 'v20.0';
   }

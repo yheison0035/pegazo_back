@@ -61,10 +61,16 @@ export class PlatformLeadsWebhookController {
 
   private async process(payload: any): Promise<void> {
     const entries = Array.isArray(payload?.entry) ? payload.entry : [];
+    const botPhoneId = this.wa.botPhoneId;
     for (const entry of entries) {
       const changes = Array.isArray(entry?.changes) ? entry.changes : [];
       for (const change of changes) {
-        const messages = change?.value?.messages;
+        const value = change?.value;
+        // Ignorar mensajes dirigidos a OTRO número de la misma cuenta (p. ej. el
+        // de pedidos): el bot solo atiende su propio número.
+        const toPhoneId = value?.metadata?.phone_number_id;
+        if (botPhoneId && toPhoneId && toPhoneId !== botPhoneId) continue;
+        const messages = value?.messages;
         if (!Array.isArray(messages)) continue; // estados de entrega, etc.
         for (const msg of messages) {
           await this.handleOne(msg);
