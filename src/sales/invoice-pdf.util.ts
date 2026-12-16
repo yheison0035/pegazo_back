@@ -13,18 +13,7 @@
 // pdfmake 0.3.x exporta un singleton como `module.exports`. Usamos
 // `import = require` para obtener la instancia real (no un namespace de
 // solo-lectura), de modo que `this` se enlace bien en setFonts/createPdf/etc.
-import pdfMake = require('pdfmake');
 import type { TDocumentDefinitions } from 'pdfmake/interfaces';
-
-// Registra las fuentes estándar de PDF (no necesitan archivos .ttf/vfs).
-pdfMake.setFonts({
-  Helvetica: {
-    normal: 'Helvetica',
-    bold: 'Helvetica-Bold',
-    italics: 'Helvetica-Oblique',
-    bolditalics: 'Helvetica-BoldOblique',
-  },
-});
 
 // Las 14 fuentes estándar de PDF; pdfkit las resuelve por nombre internamente.
 const STANDARD_FONTS = new Set([
@@ -44,15 +33,45 @@ const STANDARD_FONTS = new Set([
   'ZapfDingbats',
 ]);
 
-// Bloqueamos cualquier descarga por URL (evita SSRF si algún dato llegara con
-// una URL). Las imágenes (logo y QR) se pasan ya como data URI base64, resueltas
-// por el servicio; no requieren acceso por URL ni a disco. En local, permitimos
-// solo los nombres/archivos de las fuentes estándar que pdfkit carga.
-pdfMake.setUrlAccessPolicy(() => false);
-pdfMake.setLocalAccessPolicy((path: string) => {
-  const p = String(path);
-  return STANDARD_FONTS.has(p) || /\.afm$/i.test(p);
-});
+// Carga pdfmake de forma PEREZOSA (require en caliente, configurado una sola
+// vez). Importar este módulo ya no carga pdfmake/fontkit al evaluarse: fontkit
+// es ESM y rompía la CARGA de las pruebas que importan el servicio de ventas
+// (Jest no parsea ESM de node_modules). El PDF se genera igual en producción:
+// la instancia se crea en la primera factura y se reutiliza.
+let pdfMakeInstance: typeof import('pdfmake') | null = null;
+function getPdfMake(): typeof import('pdfmake') {
+  if (pdfMakeInstance) return pdfMakeInstance;
+  // pdfmake 0.3.x exporta un singleton como `module.exports`; `require` da la
+  // instancia real (no un namespace de solo-lectura), para que `this` se enlace
+  // bien en setFonts/createPdf/etc. `typeof import(...)` es solo tipo (no carga
+  // el módulo al evaluar este archivo; la carga real ocurre en el require).
+  const pdfMake: typeof import('pdfmake') =
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    require('pdfmake');
+
+  // Registra las fuentes estándar de PDF (no necesitan archivos .ttf/vfs).
+  pdfMake.setFonts({
+    Helvetica: {
+      normal: 'Helvetica',
+      bold: 'Helvetica-Bold',
+      italics: 'Helvetica-Oblique',
+      bolditalics: 'Helvetica-BoldOblique',
+    },
+  });
+
+  // Bloqueamos cualquier descarga por URL (evita SSRF si algún dato llegara con
+  // una URL). Las imágenes (logo y QR) se pasan ya como data URI base64,
+  // resueltas por el servicio; no requieren acceso por URL ni a disco. En local,
+  // permitimos solo los nombres/archivos de las fuentes estándar que pdfkit carga.
+  pdfMake.setUrlAccessPolicy(() => false);
+  pdfMake.setLocalAccessPolicy((path: string) => {
+    const p = String(path);
+    return STANDARD_FONTS.has(p) || /\.afm$/i.test(p);
+  });
+
+  pdfMakeInstance = pdfMake;
+  return pdfMakeInstance;
+}
 
 const ORANGE = '#EA5B0C';
 const GRAY = '#6b7280';
@@ -481,5 +500,5 @@ export function buildSaleInvoicePdf(
     },
   };
 
-  return pdfMake.createPdf(dd).getBuffer();
+  return getPdfMake().createPdf(dd).getBuffer();
 }
