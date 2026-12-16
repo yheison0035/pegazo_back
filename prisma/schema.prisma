@@ -539,6 +539,7 @@ model Company {
   appointments        Appointment[]
   websiteBanners      WebsiteBanner[]
   websiteSetting      WebsiteSetting?
+  blogPosts           BlogPost[]
   mesas               Mesa[]
   comandas            Comanda[]
   storeReviews        StoreReview[]           @relation("CompanyStoreReviews")
@@ -2250,6 +2251,8 @@ model WebsiteSetting {
   hideWelcome         Boolean @default(false)
   // Resalta las categorías como protagonistas del home (layout destacado).
   highlightCategories Boolean @default(false)
+  // Activa el blog de la tienda (/blog + artículos). Por defecto apagado.
+  blogEnabled         Boolean @default(false)
 
   // Código de verificación de Google (meta-etiqueta google-site-verification).
   // La tienda lo pinta en el <head>; sirve para verificar el dominio en Google
@@ -2262,6 +2265,41 @@ model WebsiteSetting {
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+}
+
+// ==========================================================================
+// BLOG de la tienda online. Un artículo por fila, por empresa. El contenido es
+// HTML (editor enriquecido del CRM). Se publica en la tienda (/blog) solo si la
+// empresa tiene el blog activo (WebsiteSetting.blogEnabled).
+// ==========================================================================
+model BlogPost {
+  id        Int    @id @default(autoincrement())
+  companyId Int
+  title     String
+  slug      String
+  excerpt   String? // resumen corto (tarjetas y listados)
+  content   String? // cuerpo en HTML
+  coverImage String? // URL de la portada
+
+  // BORRADOR = no visible en la tienda; PUBLICADO = visible.
+  status      String    @default("BORRADOR")
+  publishedAt DateTime?
+
+  // SEO por artículo (si están vacíos, la tienda cae a título/extracto).
+  metaTitle       String?
+  metaDescription String?
+
+  // Autor (id del usuario del CRM que lo creó); escalar, sin FK.
+  createdById Int?
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([companyId, slug])
+  @@index([companyId])
+  @@index([companyId, status])
 }
 
 // ==========================================================================

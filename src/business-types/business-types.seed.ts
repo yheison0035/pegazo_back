@@ -214,11 +214,12 @@ export const BUSINESS_TYPE_MODULES: Record<string, string[]> = {
     'locals', 'users', 'properties', 'property-owners', 'leads', 'customers',
     'expenses', 'payables', 'statistics',
   ],
-  // Cuadros y arte: por ahora SOLO catálogo web. Lo mínimo para cargar productos
-  // por categoría y gestionar clientes; sin POS/caja/cartera (el cierre de venta
-  // ocurre por WhatsApp). La tienda online se habilita por empresa
-  // (websiteEnabled + dominio), no es un módulo de esta lista.
+  // Cuadros y arte (lienzos, fotos personalizadas, imágenes religiosas…). Vende
+  // productos por categoría con POS presencial y proveedores (lienzos, marcos,
+  // tintas). La tienda online y su checkout (p. ej. por WhatsApp) se habilitan
+  // por empresa (websiteEnabled + dominio), aparte del POS; no van en esta lista.
   CUADROS: [
-    'locals', 'users', 'categories', 'inventory', 'customers', 'statistics',
+    'locals', 'users', 'categories', 'providers', 'inventory', 'customers',
+    'sales', 'statistics', 'blog',
   ],
 };

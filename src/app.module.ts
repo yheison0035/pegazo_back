@@ -68,6 +68,7 @@ import { ExpenseCategoriesModule } from './expense-categories/expense-categories
 import { ChargeCategoriesModule } from './charge-categories/charge-categories.module';
 import { PaymentMethodsModule } from './payment-methods/payment-methods.module';
 import { FinancingModule } from './financing/financing.module';
+import { BlogModule } from './blog/blog.module';
 import { UnitsOfMeasureModule } from './units-of-measure/units-of-measure.module';
 import { CustomerSegmentsModule } from './customer-segments/customer-segments.module';
 import { RestDaysModule } from './rest-days/rest-days.module';
@@ -149,6 +150,7 @@ import { VersionModule } from './version/version.module';
     ChargeCategoriesModule,
     PaymentMethodsModule,
     FinancingModule,
+    BlogModule,
     UnitsOfMeasureModule,
     CustomerSegmentsModule,
     RestDaysModule,

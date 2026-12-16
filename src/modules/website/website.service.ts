@@ -319,6 +319,7 @@ export class WebsiteService {
       checkoutMode,
       hideWelcome,
       highlightCategories,
+      blogEnabled,
       // El resto son campos de la empresa (identidad y diseño).
       ...companyFields
     } = dto;
@@ -375,6 +376,7 @@ export class WebsiteService {
       checkoutMode,
       hideWelcome,
       highlightCategories,
+      blogEnabled,
     };
 
     const hasSettings = Object.values(settingsData).some(

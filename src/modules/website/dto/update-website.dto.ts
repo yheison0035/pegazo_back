@@ -136,6 +136,11 @@ export class UpdateWebsiteDto {
   @IsBoolean()
   highlightCategories?: boolean;
 
+  /** Activa el blog de la tienda (/blog + artículos). */
+  @IsOptional()
+  @IsBoolean()
+  blogEnabled?: boolean;
+
   /** Local (sede) cuyo inventario se publica en la tienda. */
   @IsOptional()
   @Type(() => Number)
