@@ -38,6 +38,10 @@ import {
   getRangeDates,
 } from '@/common/date-range.util';
 import { applyLocalFilter } from '@/common/local-filter.util';
+import {
+  isFinancingMethod,
+  estimateDisbursementDate,
+} from '@/common/financing.util';
 import { resolveBranding } from '@/common/branding.util';
 import { AuditService } from '@/audit/audit.service';
 import {
@@ -1318,9 +1322,16 @@ export class SalesService {
         responsableIVA: true,
         preciosIncluyenIVA: true,
         defaultTaxRate: true,
+        financingDisbursementDays: true,
       },
     });
     const includeIva = fiscal?.preciosIncluyenIVA ?? true;
+
+    // Financiación por entidad (ADDI/Sistecrédito…): la venta es ingreso pero el
+    // dinero lo gira la entidad días después (menos su comisión). Se guarda en
+    // PENDIENTE_DESEMBOLSO con su fecha estimada de giro; NO entra a caja ni a
+    // "dinero recibido" hasta que se registre el desembolso (módulo financing).
+    const isFinancing = isFinancingMethod(dto.paymentMethod);
 
     // Fidelización: % de descuento que le toca a ESTA visita (según los sellos
     // actuales del cliente). El backend lo GARANTIZA como mínimo en los
@@ -1521,7 +1532,17 @@ export class SalesService {
           taxTotal: r2(saleTax),
           paymentMethod: dto.paymentMethod,
           paymentMethodCatalogId,
-          paymentStatus: dto.paymentStatus ?? 'PAGADA',
+          paymentStatus: isFinancing
+            ? ('PENDIENTE_DESEMBOLSO' as any)
+            : (dto.paymentStatus ?? 'PAGADA'),
+          ...(isFinancing
+            ? {
+                financingExpectedAt: estimateDisbursementDate(
+                  saleDate,
+                  fiscal?.financingDisbursementDays ?? 8,
+                ),
+              }
+            : {}),
           saleStatus: 'NUEVA',
           ...(dto.invoiceType && { invoiceType: dto.invoiceType }),
           saleDate: saleDate,

@@ -71,6 +71,7 @@ const PAYMENT_LABELS: Record<string, string> = {
   TRANSFERENCIA: 'Transferencia',
   DATAFONO: 'Datáfono',
   ADDI: 'Addi',
+  FINANCIERA: 'Financiera',
   CREDITO: 'Crédito (fiado)',
 };
 
@@ -566,6 +567,24 @@ export class StatisticsService {
       }
     }
 
+    // ---- Por desembolsar (financieras ADDI/Sistecrédito…) ----
+    // Ventas financiadas que ya se entregaron pero cuyo dinero aún no gira la
+    // entidad (PENDIENTE_DESEMBOLSO). Es dinero por entrar, no recibido.
+    const financingAgg = await this.prisma.sale.aggregate({
+      where: {
+        local: { companyId },
+        ...localFilter,
+        paymentMethod: { in: ['ADDI', 'FINANCIERA'] as any },
+        paymentStatus: 'PENDIENTE_DESEMBOLSO' as any,
+      },
+      _sum: { totalAmount: true },
+      _count: { _all: true },
+    });
+    const financingPending = {
+      total: r2(financingAgg._sum.totalAmount || 0),
+      count: financingAgg._count._all,
+    };
+
     // ---- Clientes por reactivar (sin volver hace >= 20 días) ----
     const cutoff = new Date(now.getTime() - 20 * 86400000);
     const grouped = await this.prisma.sale.groupBy({
@@ -695,6 +714,7 @@ export class StatisticsService {
           ? { generado: r2(Number(monthSalesAgg._sum.taxTotal || 0)) }
           : null,
         overdue: { total: r2(overdueTotal), count: overdueCount },
+        financingPending,
         winbackCount,
         birthdays,
         teamBirthdays,

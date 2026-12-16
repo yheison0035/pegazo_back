@@ -66,6 +66,13 @@ enum PaymentMethod {
   DATAFONO
   ADDI
   CREDITO
+  // Comportamiento genérico de ENTIDAD DE FINANCIACIÓN (ADDI, Sistecrédito,
+  // Brilla, etc.): la venta es ingreso al emitirse, pero el dinero NO entra en
+  // la venta; es una cuenta por cobrar a la financiera que se desembolsa días
+  // después (menos su comisión). El nombre de la entidad vive en el catálogo
+  // de métodos de pago (PaymentMethodCatalog.name). ADDI se conserva como valor
+  // propio por compatibilidad y se trata igual que FINANCIERA.
+  FINANCIERA
 }
 
 enum PaymentStatus {
@@ -78,6 +85,11 @@ enum PaymentStatus {
   REEMBOLSADO
   ANULADO
   FIADO
+  // Venta pagada por el cliente a través de una financiera (ADDI/Sistecrédito…):
+  // la mercancía ya salió, pero el dinero está PENDIENTE DE DESEMBOLSO por la
+  // entidad. No cuenta como dinero recibido hasta que se registra el desembolso;
+  // ahí la venta pasa a PAGADA.
+  PENDIENTE_DESEMBOLSO
 }
 
 // Frecuencia de las cuotas de una venta a crédito (fiado con plan de pagos).
@@ -328,6 +340,12 @@ model Company {
   // "Recordar ahora" del módulo Créditos funciona aunque esto esté apagado.
   creditRemindersEnabled   Boolean @default(false)
   creditReminderDaysBefore Int     @default(1)
+
+  // Plazo por defecto (en días) en que las ENTIDADES DE FINANCIACIÓN
+  // (ADDI/Sistecrédito…) desembolsan el dinero de una venta. Se usa para estimar
+  // la fecha de giro de cada venta financiada. El dueño lo ajusta según su
+  // acuerdo con la entidad. Por defecto 8 días.
+  financingDisbursementDays Int @default(8)
 
   // Préstamos (tipo FINANCIERA): tasa por defecto, mora, gracia, frecuencia,
   // sistema, redondeo, aprobación, usura de referencia… Claves validadas en
@@ -1877,6 +1895,16 @@ model Sale {
   // Última vez que se le envió al cliente un recordatorio de pago (automático o
   // manual). Sirve para no repetir el aviso a diario; null = nunca se recordó.
   creditReminderSentAt    DateTime?
+
+  // Financiación por entidad (ADDI/Sistecrédito…): cuando la venta se cobra con
+  // un método de comportamiento FINANCIERA/ADDI, el dinero lo desembolsa la
+  // entidad días después menos su comisión. financingExpectedAt = fecha estimada
+  // del giro (saleDate + Company.financingDisbursementDays); financingCommission
+  // = comisión retenida por la entidad (se registra al desembolsar); el neto que
+  // sí entra se guarda como un SalePayment con el método real (banco).
+  financingExpectedAt  DateTime?
+  financingCommission  Decimal?  @db.Decimal(14, 2)
+  financingDisbursedAt DateTime?
 
   // Vínculo con la factura electrónica DIAN (Pegazo Fiscal API). Permite ver el
   // estado fiscal de la venta y anular+reemitir corregida.

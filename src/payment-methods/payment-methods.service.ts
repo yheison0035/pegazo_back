@@ -10,7 +10,10 @@ import { PrismaService } from '@/prisma.service';
 const ADMIN_ROLES: Role[] = [Role.SUPER_ADMIN, Role.ADMIN];
 
 // Métodos base (comportamiento). El "code" define la lógica: EFECTIVO mueve
-// caja, CREDITO marca fiado, el resto va como pago normal (banco).
+// caja, CREDITO marca fiado, FINANCIERA/ADDI son entidades de financiación (el
+// dinero lo desembolsa la entidad días después, menos comisión → módulo
+// financing), y el resto va como pago normal (banco). El dueño puede crear
+// entidades propias (Sistecrédito, Brilla…) con el comportamiento FINANCIERA.
 const DEFAULTS: { code: PaymentMethod; name: string }[] = [
   { code: 'EFECTIVO', name: 'EFECTIVO' },
   { code: 'BANCOLOMBIA', name: 'BANCOLOMBIA' },

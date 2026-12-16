@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { PrismaService } from '@/prisma.service';
 import { PUC_SIMPLIFICADO } from '@/ledger-accounts/ledger-accounts.seed';
 import { getAccessibleLocalIds } from '@/common/access-locals.util';
+import { isFinancingMethod } from '@/common/financing.util';
 
 // Códigos del PUC simplificado que usa el motor de asientos.
 const ACC = {
@@ -202,7 +203,9 @@ export class AccountingService {
             companyId,
             paidAt: { gte: r.start, lt: r.end },
             sale: {
-              paymentMethod: 'CREDITO' as any,
+              // Abonos de fiado (CREDITO) y desembolsos de financieras
+              // (ADDI/FINANCIERA): ambos bajan una cuenta por cobrar.
+              paymentMethod: { in: ['CREDITO', 'ADDI', 'FINANCIERA'] as any },
               ...(lid ? { localId: lid } : {}),
             },
           },
@@ -210,7 +213,13 @@ export class AccountingService {
             amount: true,
             method: true,
             paidAt: true,
-            sale: { select: { code: true } },
+            sale: {
+              select: {
+                code: true,
+                paymentMethod: true,
+                financingCommission: true,
+              },
+            },
           },
           orderBy: { paidAt: 'asc' },
         }),
@@ -289,10 +298,17 @@ export class AccountingService {
     for (const s of sales) {
       const total = Math.round(s.totalAmount || 0);
       if (total <= 0) continue;
-      const fiado =
+      // Financiera (ADDI/Sistecrédito…) y fiado: el débito es una cuenta por
+      // cobrar; el dinero entra después (desembolso / abono), no en la venta.
+      const porCobrar =
         s.paymentMethod === 'CREDITO' ||
-        (['FIADO', 'PENDIENTE'] as any).includes(s.paymentStatus);
-      const debitAcc = fiado ? ACC.CLIENTES : moneyAccountFor(s.paymentMethod);
+        isFinancingMethod(s.paymentMethod) ||
+        (['FIADO', 'PENDIENTE', 'PENDIENTE_DESEMBOLSO'] as any).includes(
+          s.paymentStatus,
+        );
+      const debitAcc = porCobrar
+        ? ACC.CLIENTES
+        : moneyAccountFor(s.paymentMethod);
       // Desglose de IVA: el ingreso va a la base y el IVA a "IVA por pagar".
       const iva = Math.round(Number(s.taxTotal) || 0);
       const base = total - (iva > 0 ? iva : 0);
@@ -357,6 +373,27 @@ export class AccountingService {
     for (const p of salePayments) {
       const amt = Math.round(Number(p.amount) || 0);
       if (amt <= 0) continue;
+      const financiera = isFinancingMethod((p.sale as any)?.paymentMethod);
+      if (financiera) {
+        // Desembolso de la financiera: entra el NETO al banco y su comisión es
+        // un gasto financiero; ambos saldan la cuenta por cobrar por el BRUTO.
+        const commission = Math.max(
+          0,
+          Math.round(Number((p.sale as any)?.financingCommission) || 0),
+        );
+        const gross = amt + commission;
+        const lines = [line(moneyAccountFor(p.method), amt, 0)];
+        if (commission > 0) lines.push(line(ACC.GASTOS, commission, 0));
+        lines.push(line(ACC.CLIENTES, 0, gross));
+        entries.push({
+          date: day(p.paidAt),
+          type: 'DESEMBOLSO',
+          ref: p.sale?.code || 'Desembolso',
+          description: `Desembolso financiera ${p.sale?.code || ''}`.trim(),
+          lines,
+        });
+        continue;
+      }
       entries.push({
         date: day(p.paidAt),
         type: 'COBRO',
