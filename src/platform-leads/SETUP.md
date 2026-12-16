@@ -1,0 +1,85 @@
+# Bot de captación de Pegazo — puesta en marcha
+
+Embudo comercial por WhatsApp: un prospecto escribe al número del bot, un flujo
+guiado (botones/listas) lo califica, arma los módulos a su medida, da el precio
+y lo deja listo para cerrar o lo escala a una persona. Todo queda en el panel
+**Plataforma → Prospectos**.
+
+> Estado: **código completo y probado, SIN desplegar**. Falta el número de Meta.
+
+## Piezas
+
+| Capa | Archivos |
+|---|---|
+| Motor de conversación (máquina de estados, puro) | `conversation-engine.ts` |
+| Persistencia + API del panel | `platform-leads.service.ts`, `platform-leads.controller.ts`, `dto/` |
+| Transporte WhatsApp (envío + firma) | `whatsapp-bot.service.ts` |
+| Webhook de Meta (público) | `platform-leads-webhook.controller.ts` |
+| Tablas | `PlatformLead`, `PlatformLeadMessage`, enum `PlatformLeadStatus` |
+| Panel (repo del front) | `src/app/platform/leads/page.js` + `src/config/platformNavigation.js` |
+
+## Orden de despliegue (llave en mano)
+
+1. **Migración en prod** (se corre a mano, como las anteriores; en prod no se usa
+   `prisma migrate deploy`):
+   ```bash
+   psql "$DATABASE_URL_PROD" -1 -v ON_ERROR_STOP=1 \
+     -f prisma/migrations/20261216120000_platform_leads/migration.sql
+   ```
+   Verificar: deben existir las tablas `PlatformLead` y `PlatformLeadMessage` y
+   el tipo `PlatformLeadStatus`.
+
+2. **Backend** (`pegazo_back`): desplegar (push a `main` → Railway).
+
+3. **Front** (`pegazo_front`): desplegar (push a `main` → Vercel). Aparece
+   **Plataforma → Prospectos**.
+
+4. **Variables de entorno en Railway** (backend):
+
+   | Variable | Qué es |
+   |---|---|
+   | `WHATSAPP_BOT_TOKEN` | Token permanente (System User) con `whatsapp_business_messaging` |
+   | `WHATSAPP_BOT_PHONE_ID` | `phone_number_id` del número del bot |
+   | `WHATSAPP_BOT_VERIFY_TOKEN` | Cadena inventada (la misma que pongas en Meta) |
+   | `WHATSAPP_BOT_APP_SECRET` | App secret (Meta → App → Configuración → Básico) |
+   | `WHATSAPP_BOT_NOTIFY_TO` | *(opcional)* número para avisos; por defecto el de la landing |
+   | `WHATSAPP_API_VERSION` | *(opcional)* por defecto `v20.0` |
+
+5. **Webhook en Meta** (WhatsApp → Configuración → Webhooks):
+   - Callback URL: `https://admineuropeatvstoreback-production.up.railway.app/webhooks/platform-leads`
+   - Verify token: el valor de `WHATSAPP_BOT_VERIFY_TOKEN`
+   - Suscribir el campo **messages**.
+
+## Configurar el número en Meta (resumen)
+
+1. En **Meta Business**, agregar el producto **WhatsApp** y registrar el número
+   **dedicado** (no el del OTP/pedidos).
+2. Obtener su `phone_number_id` dentro de la cuenta de WhatsApp (WABA).
+3. Crear un **System User** con token permanente y permisos
+   `whatsapp_business_messaging` + `whatsapp_business_management` →
+   `WHATSAPP_BOT_TOKEN`.
+4. Copiar el **App secret** → `WHATSAPP_BOT_APP_SECRET`.
+5. Configurar el webhook (paso 5 de arriba).
+
+## Cómo probar
+
+- **Sin WhatsApp** (desde ya, una vez desplegado): Plataforma → Prospectos →
+  **Probar bot**. Simula la conversación completa con el motor real.
+- **Con WhatsApp** (tras configurar Meta): escribir al número del bot; debe
+  responder el saludo con la lista de tipos de negocio.
+
+## Notas
+
+- El bot responde dentro de la ventana de 24h de atención (el cliente inicia), así
+  que usa mensajes libres (texto/interactivos), no plantillas. Para re-enganchar a
+  alguien que respondió tarde haría falta una plantilla aprobada por Meta (mejora
+  futura).
+- La firma del webhook se valida con `WHATSAPP_BOT_APP_SECRET`. Si no está puesta,
+  no se valida (solo se registra un aviso): ponerla en producción.
+- **Fase 2 (futuro):** el clasificador de texto libre es hoy por palabras clave
+  (`heuristicClassifier`). Se puede reemplazar enchufando el modelo de lenguaje de
+  `platform-ai` en `handleMessage(..., classify)` para entender texto libre y
+  objeciones, sin tocar el flujo.
+- Los números de negocio se mapean a los verticales reales en `BUSINESS_OPTIONS`;
+  "Mi negocio no está aquí" o un texto no reconocido se marca `NUEVO_TIPO` para que
+  una persona cree el vertical y valide antes de activar.

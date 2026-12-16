@@ -18,8 +18,17 @@ async function bootstrap() {
 
   const isProd = process.env.NODE_ENV === 'production';
 
-  // Body parser con límite amplio (ningún webhook depende del raw body).
-  app.use(express.json({ limit: '25mb' }));
+  // Body parser con límite amplio. Guardamos el raw body en req.rawBody para que
+  // el webhook del bot de WhatsApp pueda validar la firma HMAC de Meta
+  // (X-Hub-Signature-256). No afecta a ningún otro endpoint.
+  app.use(
+    express.json({
+      limit: '25mb',
+      verify: (req: any, _res, buf) => {
+        req.rawBody = buf;
+      },
+    }),
+  );
   app.use(express.urlencoded({ extended: true, limit: '25mb' }));
 
   // Cabeceras de seguridad HTTP

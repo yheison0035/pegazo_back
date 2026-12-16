@@ -3056,6 +3056,76 @@ model PlatformSettings {
   updatedAt    DateTime @updatedAt
 }
 
+// ─────────────────────────────────────────────────────────────
+// CAPTACIÓN COMERCIAL DE PEGAZO (embudo de la plataforma).
+// Prospectos que escriben queriendo ADQUIRIR Pegazo. NO confundir con el
+// modelo `Lead` (CRM inmobiliario, por empresa). Alcance: SUPER_PLATFORM_ADMIN.
+// El bot de WhatsApp (platform-leads/conversation-engine.ts) crea y alimenta
+// estas filas; el panel del super-admin las consulta y gestiona.
+// ─────────────────────────────────────────────────────────────
+
+enum PlatformLeadStatus {
+  NUEVO // recién inició, sin responder aún
+  EN_CURSO // respondiendo el cuestionario
+  CALIFICADO // completó el perfil
+  PRUEBA // pidió una prueba
+  DEMO // pidió una demo
+  NUEVO_TIPO // negocio atípico → crear vertical nuevo
+  HUMANO // pidió / necesita hablar con una persona
+  GANADO // se convirtió en cliente
+  PERDIDO // no cerró
+}
+
+model PlatformLead {
+  id    Int    @id @default(autoincrement())
+  phone String @unique // WhatsApp, solo dígitos con indicativo (57...)
+
+  name              String?
+  city              String?
+  businessTypeLabel String?
+  vertical          String? // vertical mapeado de Pegazo, o 'ATIPICO'
+
+  status           PlatformLeadStatus @default(NUEVO)
+  escalated        Boolean            @default(false)
+  escalationReason String?
+
+  // Estado del motor de conversación para poder retomar (paso + perfil).
+  step    String @default("ASK_BUSINESS")
+  profile Json? // snapshot de LeadProfile
+
+  source String  @default("whatsapp")
+  notes  String? // notas internas del equipo
+
+  lastInboundAt  DateTime?
+  lastOutboundAt DateTime?
+
+  messages PlatformLeadMessage[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([status])
+  @@index([vertical])
+  @@index([escalated])
+  @@index([createdAt])
+}
+
+model PlatformLeadMessage {
+  id     Int          @id @default(autoincrement())
+  leadId Int
+  lead   PlatformLead @relation(fields: [leadId], references: [id], onDelete: Cascade)
+
+  direction         String // 'IN' (del cliente) | 'OUT' (del bot)
+  text              String
+  meta              Json? // opciones mostradas / opción elegida
+  providerMessageId String? // id del mensaje en WhatsApp (dedup)
+
+  createdAt DateTime @default(now())
+
+  @@index([leadId])
+  @@index([providerMessageId])
+}
+
 // NOTA: el "plan separe" (apartado) NO usa modelo propio. Es una Sale normal
 // con paymentStatus=PLAN_SEPARE que no descuenta stock hasta ENTREGARSE; los
 // abonos usan SalePayment (el mismo modelo del fiado). Ver sales.service.ts.
