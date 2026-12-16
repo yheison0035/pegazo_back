@@ -1,6 +1,7 @@
 import { Type } from 'class-transformer';
 import {
   IsBoolean,
+  IsIn,
   IsInt,
   IsOptional,
   IsString,
@@ -117,6 +118,23 @@ export class UpdateWebsiteDto {
   @IsString()
   @MaxLength(200)
   googleSiteVerification?: string;
+
+  /* ---------- Mejoras del catálogo web (por tienda) ---------- */
+
+  /** 'online' = pago en línea (Wompi); 'whatsapp' = cierre por WhatsApp con el carrito. */
+  @IsOptional()
+  @IsIn(['online', 'whatsapp'])
+  checkoutMode?: string;
+
+  /** Oculta la sección de bienvenida/intro del home de la tienda. */
+  @IsOptional()
+  @IsBoolean()
+  hideWelcome?: boolean;
+
+  /** Resalta las categorías como protagonistas del home. */
+  @IsOptional()
+  @IsBoolean()
+  highlightCategories?: boolean;
 
   /** Local (sede) cuyo inventario se publica en la tienda. */
   @IsOptional()

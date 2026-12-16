@@ -2240,6 +2240,17 @@ model WebsiteSetting {
   metaTitle       String?
   metaDescription String?
 
+  // --- Mejoras del catálogo web, configurables POR TIENDA (no afectan a las
+  // demás tiendas; cada una decide). ---
+  // checkoutMode: 'online' = pago en línea (Wompi, comportamiento actual);
+  // 'whatsapp' = el botón de pago arma el carrito y abre el WhatsApp del negocio
+  // (campo `whatsapp`) para cerrar la venta por chat (sin pasarela).
+  checkoutMode        String  @default("online")
+  // Oculta la sección de bienvenida/intro del home de la tienda.
+  hideWelcome         Boolean @default(false)
+  // Resalta las categorías como protagonistas del home (layout destacado).
+  highlightCategories Boolean @default(false)
+
   // Código de verificación de Google (meta-etiqueta google-site-verification).
   // La tienda lo pinta en el <head>; sirve para verificar el dominio en Google
   // Search Console y Google Merchant Center sin tocar el DNS del cliente.

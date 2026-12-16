@@ -315,6 +315,10 @@ export class WebsiteService {
       metaDescription,
       googleSiteVerification,
       ecommerceLocalId,
+      // Mejoras del catálogo web (por tienda).
+      checkoutMode,
+      hideWelcome,
+      highlightCategories,
       // El resto son campos de la empresa (identidad y diseño).
       ...companyFields
     } = dto;
@@ -368,6 +372,9 @@ export class WebsiteService {
       metaDescription,
       googleSiteVerification,
       ecommerceLocalId,
+      checkoutMode,
+      hideWelcome,
+      highlightCategories,
     };
 
     const hasSettings = Object.values(settingsData).some(
