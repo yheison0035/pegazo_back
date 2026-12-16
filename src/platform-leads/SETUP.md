@@ -2,10 +2,25 @@
 
 Embudo comercial por WhatsApp: un prospecto escribe al número del bot, un flujo
 guiado (botones/listas) lo califica, arma los módulos a su medida, da el precio
-y lo deja listo para cerrar o lo escala a una persona. Todo queda en el panel
-**Plataforma → Prospectos**.
+y **cierra pasando la conversación a una persona** para coordinar el pago y los
+accesos. Todo queda en el panel **Plataforma → Prospectos**.
 
-> Estado: **código completo y probado, SIN desplegar**. Falta el número de Meta.
+> Estado: **EN VIVO en producción** (16/12/2026). Número del bot **+57 313 327 4389**
+> conectado a la WhatsApp Cloud API, WABA suscrita a la app `captacion-pegazo`,
+> migración aplicada en prod y probado con un mensaje real.
+
+## Modelo comercial (importante)
+
+- **No hay demos ni pruebas gratis.** Montar Pegazo implica trabajo de configuración,
+  así que el flujo no ofrece "prueba" ni "demo".
+- Para arrancar, el cliente **paga el primer mes ($150.000)**; luego se le **crean las
+  credenciales** y se empieza el montaje con él.
+- El bot solo **recoge los datos necesarios** (tipo de negocio, qué vende, nº de sedes,
+  principal necesidad, sistema actual, nombre y ciudad) y al final **una persona del
+  equipo** toma la conversación para coordinar pago + accesos + módulos.
+- Estados del embudo: `EN_CURSO` → `CALIFICADO` (datos completos, listo para que una
+  persona continúe), `NUEVO_TIPO` (negocio no listado: crear vertical), `HUMANO` (pidió
+  hablar con alguien), y manualmente desde el panel `GANADO` / `PERDIDO`.
 
 ## Piezas
 
@@ -61,12 +76,25 @@ y lo deja listo para cerrar o lo escala a una persona. Todo queda en el panel
 4. Copiar el **App secret** → `WHATSAPP_BOT_APP_SECRET`.
 5. Configurar el webhook (paso 5 de arriba).
 
+## Datos de producción (ya configurados)
+
+| Dato | Valor |
+|---|---|
+| Número del bot | **+57 313 327 4389** |
+| `phone_number_id` del bot | `1572754179251990` |
+| WABA (contiene 313 y 318) | `1465872329002069` |
+| App de Meta | `captacion-pegazo` (app id `2879482779139702`) |
+| Número de pedidos (NO tocar) | +57 318 905 3813 — el webhook lo ignora por `phone_number_id` |
+
+El webhook filtra por `phone_number_id`: solo atiende el número del bot, así que el
+número de confirmación de pedidos (318) queda intacto aunque comparta la misma WABA.
+
 ## Cómo probar
 
-- **Sin WhatsApp** (desde ya, una vez desplegado): Plataforma → Prospectos →
-  **Probar bot**. Simula la conversación completa con el motor real.
-- **Con WhatsApp** (tras configurar Meta): escribir al número del bot; debe
-  responder el saludo con la lista de tipos de negocio.
+- **Sin WhatsApp**: Plataforma → Prospectos → **Probar bot**. Simula la conversación
+  completa con el motor real.
+- **Con WhatsApp** (en vivo): escribir al **+57 313 327 4389**; responde el saludo con
+  la lista de tipos de negocio y va guiando hasta el cierre.
 
 ## Notas
 

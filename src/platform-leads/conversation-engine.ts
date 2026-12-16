@@ -271,21 +271,19 @@ function question(step: Step, profile: LeadProfile): BotReply {
   }
 }
 
-function summary(profile: LeadProfile): BotReply {
+function closing(profile: LeadProfile): BotReply {
   const mods = recommendModules(profile);
   const list = mods.map((m) => `• ${m}`).join('\n');
+  const name = profile.name ? `, ${profile.name}` : '';
   return {
     text:
-      `Por lo que me cuentas, con Pegazo tendrías:\n\n${list}\n\n` +
-      `Todo esto por *${money(PEGAZO_PRICE_MONTHLY)}/mes*, sin instalación ni permanencia. ` +
-      `Puedes empezar hoy mismo.\n\n` +
-      `¿Qué prefieres?`,
-    options: [
-      { id: 'PRUEBA', label: 'Quiero una prueba' },
-      { id: 'DEMO', label: 'Agendar una demo' },
-      { id: 'HUMANO', label: 'Hablar con alguien' },
-    ],
-    optionsStyle: 'buttons',
+      `¡Listo${name}! Ya tengo lo principal de tu negocio 🙌\n\n` +
+      `Por lo que me cuentas, en Pegazo trabajarías con:\n\n${list}\n\n` +
+      `*¿Cómo arrancamos?* Pegazo es *${money(PEGAZO_PRICE_MONTHLY)}/mes*, sin instalación ni ` +
+      `permanencia. Para empezar confirmas el pago del primer mes, te creamos tus credenciales ` +
+      `de acceso y nos ponemos a montar tu negocio contigo.\n\n` +
+      `Ahora *una persona de nuestro equipo te escribe por aquí mismo* para coordinar el pago, ` +
+      `crear tus accesos y afinar contigo los módulos. ¡Hablamos en un momentito! 👋`,
   };
 }
 
@@ -343,7 +341,9 @@ export function handleMessage(
 
   const advance = (to: Step): EngineResult => {
     state.step = to;
-    if (to === 'SUMMARY') return { reply: summary(p), state, terminal: false };
+    // El resumen es el CIERRE del bot: ya tiene los datos, da precio + modelo de
+    // pago y pasa la conversación a una persona. No ofrece pruebas ni demos.
+    if (to === 'SUMMARY') return { reply: closing(p), state, terminal: true };
     return { reply: question(to, p), state, terminal: false };
   };
 
@@ -448,31 +448,17 @@ export function handleMessage(
 
     case 'SUMMARY':
     case 'CLOSE_CHOICE': {
-      const choice = pick || '';
-      if (choice === 'PRUEBA' || choice === 'DEMO' || /si|dale|listo|quiero|prueba|demo/i.test(text)) {
-        state.step = 'DONE';
-        state.escalated = true;
-        state.escalationReason =
-          choice === 'DEMO' ? 'Pidió demo' : 'Pidió prueba — lead listo para cerrar';
-        return {
-          reply: {
-            text:
-              '¡Excelente decisión! 🚀 Ya le paso tus datos a una persona del equipo ' +
-              'para activarte Pegazo. Te escribimos en un momentito a este mismo WhatsApp.',
-          },
-          state,
-          terminal: true,
-        };
-      }
-      // Cualquier otra cosa → handoff suave.
+      // Ya cerramos y escalamos; si el cliente sigue escribiendo, lo dejamos en
+      // manos de una persona para que continúe (pago, credenciales, módulos).
       state.step = 'HANDOFF';
       state.escalated = true;
-      state.escalationReason = 'Tiene dudas en el cierre';
+      state.escalationReason = 'El cliente sigue escribiendo tras el cierre';
       return {
         reply: {
           text:
-            'Con gusto resuelvo tus dudas. Cuéntame qué te gustaría saber y, si prefieres, ' +
-            'le digo a una persona del equipo que te escriba.',
+            'Ya le pasé tus datos a una persona del equipo para que siga contigo por aquí ' +
+            'mismo y coordinen el pago y tus accesos. Si tienes una duda puntual, déjamela ' +
+            'y se la adelanto 🙌',
         },
         state,
         terminal: true,

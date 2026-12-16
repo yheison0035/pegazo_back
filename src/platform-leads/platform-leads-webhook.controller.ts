@@ -117,9 +117,7 @@ export class PlatformLeadsWebhookController {
     const labels: Record<string, string> = {
       NUEVO_TIPO: '🆕 Negocio nuevo por crear (vertical)',
       HUMANO: '🙋 Quiere hablar con una persona',
-      PRUEBA: '🔥 Pidió una PRUEBA',
-      DEMO: '📅 Pidió una DEMO',
-      CALIFICADO: '✅ Lead calificado',
+      CALIFICADO: '✅ Lead calificado — datos completos, coordina pago y accesos',
     };
     const title = labels[status] || `Lead: ${status}`;
     const body =
