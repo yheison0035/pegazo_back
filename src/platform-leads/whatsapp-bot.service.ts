@@ -107,6 +107,11 @@ export class WhatsappBotService {
 
   /** Envía una respuesta del bot. Nunca lanza; devuelve true si Meta la aceptó. */
   async sendReply(to: string, reply: BotReply): Promise<boolean> {
+    // Meta rechaza textos vacíos; evitamos un envío que parecería "bot caído".
+    if (!reply?.text?.trim()) {
+      this.logger.warn('Respuesta del bot sin texto: no se envía');
+      return false;
+    }
     return this.post(buildWhatsappMessage(to, reply));
   }
 

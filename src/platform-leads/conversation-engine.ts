@@ -556,7 +556,18 @@ export function handleMessage(
     }
 
     default:
-      return { reply: { text: '' }, state, terminal: true };
+      // Lead ya finalizado (DONE/HANDOFF) que vuelve a escribir: nunca respondemos
+      // vacío (Meta no envía texto vacío → parecería que el bot está caído).
+      return {
+        reply: {
+          text:
+            'Ya le pasé tu información a una persona de nuestro equipo para que te escriba ' +
+            'por aquí mismo, cree tus credenciales y coordinen el pago. Si tienes una duda ' +
+            'puntual, déjamela y se la adelanto 🙌',
+        },
+        state,
+        terminal: true,
+      };
   }
 }
 
