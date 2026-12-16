@@ -208,6 +208,10 @@ enum BusinessType {
   FINANCIERA
   // Inmobiliaria: catálogo de inmuebles + prospectos (dominio propio)
   INMOBILIARIA
+  // Cuadros y arte: lienzos, fotos personalizadas, imágenes religiosas,
+  // abstractos, etc. Retail por catálogo web (checkout configurable por tienda,
+  // p. ej. pedido por WhatsApp). Vocabulario "Cuadro".
+  CUADROS
 }
 
 enum DiscountType {

@@ -44,6 +44,7 @@ export const BUSINESS_TYPE_LABELS: Record<string, string> = {
   ASADERO: 'Asadero / Pollería',
   FINANCIERA: 'Financiera / Créditos',
   INMOBILIARIA: 'Inmobiliaria',
+  CUADROS: 'Cuadros y arte',
 };
 
 const RETAIL = [
@@ -212,5 +213,12 @@ export const BUSINESS_TYPE_MODULES: Record<string, string[]> = {
   INMOBILIARIA: [
     'locals', 'users', 'properties', 'property-owners', 'leads', 'customers',
     'expenses', 'payables', 'statistics',
+  ],
+  // Cuadros y arte: por ahora SOLO catálogo web. Lo mínimo para cargar productos
+  // por categoría y gestionar clientes; sin POS/caja/cartera (el cierre de venta
+  // ocurre por WhatsApp). La tienda online se habilita por empresa
+  // (websiteEnabled + dominio), no es un módulo de esta lista.
+  CUADROS: [
+    'locals', 'users', 'categories', 'inventory', 'customers', 'statistics',
   ],
 };
