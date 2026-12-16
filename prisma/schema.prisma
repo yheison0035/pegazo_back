@@ -3101,6 +3101,8 @@ model PlatformLead {
 
   lastInboundAt  DateTime?
   lastOutboundAt DateTime?
+  // Última vez que el bot le preguntó si sigue interesado (re-enganche).
+  remindedAt     DateTime?
 
   messages PlatformLeadMessage[]
 

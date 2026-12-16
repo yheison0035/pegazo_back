@@ -311,6 +311,59 @@ export class MailService {
     await this.transporter.sendMail({ from, to, subject, html });
   }
 
+  // Aviso al equipo de Pegazo cuando un prospecto nuevo escribe al bot de
+  // captación. Envía por la cuenta central (Resend → Brevo → SMTP). Nunca lanza.
+  async sendPlatformLeadAlert(
+    to: string,
+    opts: { phone: string; text?: string },
+  ): Promise<void> {
+    try {
+      if (!to) return;
+      const subject = '🟢 Nuevo prospecto escribió · Pegazo';
+      const base = process.env.FRONTEND_URL || 'https://pegazo.co';
+      const panel = `${base}/platform/leads`;
+      const wa = `https://wa.me/${(opts.phone || '').replace(/\D/g, '')}`;
+      const msg = (opts.text || '').trim();
+      const html = `
+        <div style="background:#f4f2ee; padding:28px 0; font-family:Arial,Helvetica,sans-serif;">
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:480px; margin:0 auto; background:#ffffff; border-radius:18px; overflow:hidden; box-shadow:0 8px 30px rgba(0,0,0,0.06);">
+            <tr><td style="background:linear-gradient(135deg,#EA5B0C,#F59E0B); padding:22px 24px; text-align:center;">
+              <span style="color:#fff; font-size:18px; font-weight:bold;">Nuevo prospecto en Pegazo</span>
+            </td></tr>
+            <tr><td style="padding:24px 28px 10px;">
+              <p style="margin:0 0 12px; font-size:14px; color:#1F1B16;">Un cliente nuevo acaba de escribir al bot de captación 🎉</p>
+              <p style="margin:0 0 6px; font-size:14px; color:#5b5349;"><b>Teléfono:</b> <a href="${wa}" style="color:#B4480A;">+${(opts.phone || '').replace(/\D/g, '')}</a></p>
+              ${msg ? `<p style="margin:0 0 14px; font-size:14px; color:#5b5349;"><b>Mensaje:</b> ${msg.replace(/[<>]/g, '')}</p>` : ''}
+              <p style="text-align:center; margin:22px 0;">
+                <a href="${panel}" style="background:linear-gradient(135deg,#EA5B0C,#F59E0B); color:#fff; text-decoration:none; font-weight:bold; padding:12px 24px; border-radius:12px; display:inline-block; font-size:14px;">Abrir Prospectos</a>
+              </p>
+            </td></tr>
+            <tr><td style="padding:14px 24px 24px; text-align:center; border-top:1px solid #eee;">
+              <p style="margin:0; font-size:11px; color:#a89f92;">© ${new Date().getFullYear()} Pegazo</p>
+            </td></tr>
+          </table>
+        </div>`;
+
+      if (this.resendEnabled()) {
+        await this.sendViaResend({ to, subject, html, fromName: 'Pegazo' });
+        return;
+      }
+      if (this.brevoEnabled()) {
+        await this.sendViaBrevo({ to, subject, html, fromName: 'Pegazo' });
+        return;
+      }
+      if (!this.transporter) {
+        this.logger.warn(`[SIN CORREO] Nuevo prospecto ${opts.phone} (aviso a ${to} no enviado)`);
+        return;
+      }
+      const from =
+        process.env.MAIL_FROM || process.env.MAIL_USER || 'no-reply@localhost';
+      await this.transporter.sendMail({ from, to, subject, html });
+    } catch (e) {
+      this.logger.error(`No se pudo enviar aviso de prospecto: ${String(e)}`);
+    }
+  }
+
   // Aviso de vencimientos tributarios (E2b). Envía por la cuenta central
   // (Resend → Brevo → SMTP). Nunca lanza: el cron no debe caerse por un correo.
   async sendTaxDeadlineAlert(opts: {

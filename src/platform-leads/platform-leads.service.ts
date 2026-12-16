@@ -14,11 +14,19 @@ import {
   LeadProfile,
 } from './conversation-engine';
 import { WhatsappBotService } from './whatsapp-bot.service';
+import { MailService } from '@/mail/mail.service';
 
-// El bot solo responde automáticamente mientras el lead está en estos estados.
-// En cualquier otro (HUMANO, CALIFICADO, NUEVO_TIPO, GANADO, PERDIDO) se asume
-// que una persona tomó la conversación: el bot calla y solo guarda lo entrante.
-const BOT_ACTIVE_STATUSES: PlatformLeadStatus[] = ['NUEVO', 'EN_CURSO'];
+// El bot deja de responder (modo humano) SOLO cuando la conversación llegó a
+// 'HANDOFF' (pidió una persona o alguien del equipo tomó el chat) o el negocio
+// se cerró (GANADO/PERDIDO). En el resto de pasos (incl. NUEVO_TIPO atípico y el
+// submenú de dudas) el bot sigue guiando, para no dejar al cliente sin respuesta.
+function botSilent(lead: { step: string; status: PlatformLeadStatus }): boolean {
+  return (
+    lead.step === 'HANDOFF' ||
+    lead.status === 'GANADO' ||
+    lead.status === 'PERDIDO'
+  );
+}
 
 /**
  * Embudo comercial de Pegazo. Persiste la conversación del bot de captación y
@@ -30,7 +38,13 @@ export class PlatformLeadsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly wa: WhatsappBotService,
+    private readonly mail: MailService,
   ) {}
+
+  /** Correo del equipo que recibe el aviso de prospectos nuevos. */
+  private get alertEmail(): string {
+    return process.env.PLATFORM_LEADS_ALERT_EMAIL || 'pegazo.crm@gmail.com';
+  }
 
   private normPhone(phone: string): string {
     return (phone || '').replace(/\D/g, '');
@@ -83,9 +97,9 @@ export class PlatformLeadsService {
 
     const lead = await this.prisma.platformLead.findUnique({ where: { phone } });
 
-    // Una persona ya tomó la conversación → el bot no responde; solo guarda el
-    // mensaje entrante para que se vea en el panel en tiempo real.
-    if (lead && !BOT_ACTIVE_STATUSES.includes(lead.status)) {
+    // Una persona ya tomó la conversación (o se cerró) → el bot no responde;
+    // solo guarda el mensaje entrante para que se vea en el panel en vivo.
+    if (lead && botSilent(lead)) {
       await this.prisma.platformLead.update({
         where: { id: lead.id },
         data: {
@@ -133,6 +147,13 @@ export class PlatformLeadsService {
           },
         },
       });
+      // Aviso por correo al equipo: hay un prospecto nuevo (no bloquea la
+      // respuesta al cliente; sendPlatformLeadAlert nunca lanza).
+      void this.mail.sendPlatformLeadAlert(this.alertEmail, {
+        phone,
+        text: input.text || '',
+      });
+
       return {
         leadId: created.id,
         reply: start.reply,
@@ -287,15 +308,18 @@ export class PlatformLeadsService {
 
     const sent = await this.wa.sendText(lead.phone, body);
 
-    // Si el bot aún estaba activo, lo marcamos como tomado por una persona.
-    const status: PlatformLeadStatus = BOT_ACTIVE_STATUSES.includes(lead.status)
-      ? 'HUMANO'
-      : lead.status;
+    // Una persona tomó el chat: el bot deja de responder (step HANDOFF). Si el
+    // negocio ya estaba ganado/perdido se respeta ese estado.
+    const status: PlatformLeadStatus =
+      lead.status === 'GANADO' || lead.status === 'PERDIDO'
+        ? lead.status
+        : 'HUMANO';
 
     const updated = await this.prisma.platformLead.update({
       where: { id },
       data: {
         status,
+        step: 'HANDOFF',
         escalated: true,
         lastOutboundAt: new Date(),
         messages: {

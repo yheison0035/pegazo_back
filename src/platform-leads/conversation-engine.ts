@@ -44,6 +44,8 @@ export interface LeadProfile {
   birthDate?: string; // fecha de nacimiento
   companyName?: string; // nombre de la empresa
   nit?: string; // NIT
+  // Pila de pasos visitados, para "menú anterior".
+  history?: Step[];
 }
 
 export type Step =
@@ -57,6 +59,7 @@ export type Step =
   | 'ASK_NAME'
   | 'ASK_CITY'
   | 'SUMMARY' // cierre: precio + modelo, pregunta si avanzamos con el registro
+  | 'HELP' // submenú de "tengo una duda" (no escala; deja seguir o pedir persona)
   // Captura de datos para crear las credenciales (todos los leads terminan aquí).
   | 'REG_FULLNAME'
   | 'REG_ID'
@@ -227,7 +230,8 @@ function greeting(): BotReply {
       'Con Pegazo manejas todo tu negocio desde el celular o el computador: ' +
       'ventas, inventario, clientes, facturación y hasta tu tienda online.\n\n' +
       'Para mostrarte exactamente cómo te sirve a ti, cuéntame una cosa:\n' +
-      '*¿Qué tipo de negocio tienes?*',
+      '*¿Qué tipo de negocio tienes?*\n\n' +
+      '_Tip: en cualquier momento escribe *menú* para empezar de nuevo o *anterior* para regresar._',
     options: BUSINESS_OPTIONS.map((b) => ({ id: b.id, label: b.label })),
     optionsStyle: 'list',
   };
@@ -357,6 +361,23 @@ function profileFirstName(p: LeadProfile): string {
   return p.name || '';
 }
 
+/** Submenú de "Tengo una duda": NO escala; deja retomar o pedir una persona. */
+function helpMenu(): BotReply {
+  return {
+    text:
+      'Con gusto 🙌 ¿Qué deseas hacer?\n\n' +
+      '• *Sí, empecemos* para continuar con tu registro.\n' +
+      '• *Menú principal* para empezar de nuevo.\n' +
+      '• *Hablar con una persona* si prefieres que alguien del equipo te escriba.',
+    options: [
+      { id: 'REG_SI', label: 'Sí, empecemos' },
+      { id: 'MENU_PRINCIPAL', label: 'Menú principal' },
+      { id: 'HABLAR_PERSONA', label: 'Hablar con una persona' },
+    ],
+    optionsStyle: 'buttons',
+  };
+}
+
 // ─────────────────────────────────────────────────────────────────────────
 // Decide el siguiente paso según el perfil (centraliza las ramas, p. ej.
 // inmobiliaria no vende productos → se salta ASK_SELLS).
@@ -409,18 +430,34 @@ export function handleMessage(
   const text = (input.text || '').trim();
   const pick = input.optionId;
 
-  const advance = (to: Step): EngineResult => {
-    state.step = to;
-    // El resumen da precio + modelo y pregunta si avanzamos con el registro.
-    // No es terminal: espera la confirmación para capturar los datos.
-    if (to === 'SUMMARY') return { reply: closing(p), state, terminal: false };
-    return { reply: question(to, p), state, terminal: false };
+  // Devuelve el mensaje correspondiente a un paso (pregunta / cierre / menús).
+  const replyFor = (step: Step): BotReply => {
+    if (step === 'SUMMARY') return closing(p);
+    if (step === 'HELP') return helpMenu();
+    if (step === 'REG_FULLNAME') return registrationIntro();
+    return question(step, p);
   };
 
-  // Repite la pregunta del paso actual con una pista, SIN avanzar (estilo tabot).
+  const advance = (to: Step): EngineResult => {
+    // Guarda el paso actual para poder volver con "menú anterior".
+    if (to !== state.step) p.history = [...(p.history || []), state.step];
+    state.step = to;
+    return { reply: replyFor(to), state, terminal: false };
+  };
+
+  // Repite el mensaje del paso actual con una pista, SIN avanzar (estilo tabot).
   const reask = (hint: string): EngineResult => {
-    const q = state.step === 'SUMMARY' ? closing(p) : question(state.step, p);
+    const q = replyFor(state.step);
     return { reply: { ...q, text: `${hint}\n\n${q.text}` }, state, terminal: false };
+  };
+
+  // Reinicia al menú principal (empieza la conversación de nuevo).
+  const toMainMenu = (): EngineResult => {
+    state.step = 'ASK_BUSINESS';
+    state.escalated = false;
+    state.escalationReason = undefined;
+    state.profile = {};
+    return { reply: greeting(), state, terminal: false };
   };
 
   const isTerminalStep = state.step === 'DONE' || state.step === 'HANDOFF';
@@ -439,10 +476,39 @@ export function handleMessage(
     return reask('No me llegó ningún dato 🙏. ¿Me lo escribes o eliges una opción?');
   }
 
+  // Navegación global (estilo tabot): "menú principal" y "menú anterior".
+  const norm = text
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .trim();
+  const wantsMainMenu =
+    pick === 'MENU_PRINCIPAL' ||
+    /^(menu|menu principal|principal|inicio|volver al inicio|empezar de nuevo)$/.test(norm);
+  const wantsBack =
+    pick === 'MENU_ANTERIOR' ||
+    /^(anterior|menu anterior|atras|volver|regresar|retroceder)$/.test(norm);
+
+  if (!isTerminalStep && wantsMainMenu) {
+    return toMainMenu();
+  }
+  if (!isTerminalStep && wantsBack) {
+    const hist = [...(p.history || [])];
+    const prev = hist.pop();
+    if (!prev) return toMainMenu();
+    p.history = hist;
+    state.step = prev;
+    return { reply: replyFor(prev), state, terminal: false };
+  }
+
   // Atajo global: si pide un humano (desactivado durante el registro para no
   // perder los datos que está enviando).
   const inRegistration = state.step.startsWith('REG_');
-  if (!inRegistration && /\b(humano|persona|asesor|hablar con|llamar|llamada)\b/i.test(text)) {
+  if (
+    !inRegistration &&
+    (pick === 'HABLAR_PERSONA' ||
+      /\b(humano|persona|asesor|hablar con|llamar|llamada)\b/i.test(text))
+  ) {
     state.step = 'HANDOFF';
     state.escalated = true;
     state.escalationReason = 'El cliente pidió hablar con una persona';
@@ -525,30 +591,26 @@ export function handleMessage(
       return advance('SUMMARY');
 
     case 'SUMMARY': {
-      // Cierre: ¿avanzamos con el registro? Sí → captura de datos. Duda → persona.
+      // Cierre: ¿avanzamos con el registro? Sí → captura de datos.
       const yes =
         pick === 'REG_SI' ||
         /\b(si|sí|dale|listo|empecemos|empezar|empieza|quiero|ok|vale|arranca|hagámoslo|hagamoslo)\b/i.test(
           text,
         );
-      if (yes) {
-        state.step = 'REG_FULLNAME';
-        return { reply: registrationIntro(), state, terminal: false };
-      }
-      // "Tengo una duda" u otra cosa → la ve una persona.
-      state.step = 'HANDOFF';
-      state.escalated = true;
-      state.escalationReason =
-        state.escalationReason || 'Tiene dudas antes de registrarse';
-      return {
-        reply: {
-          text:
-            'Con gusto 🙌 Cuéntame tu duda por aquí y le digo a una persona del equipo ' +
-            'que te escriba para resolverla y dejarte andando.',
-        },
-        state,
-        terminal: true,
-      };
+      if (yes) return advance('REG_FULLNAME');
+      // "Tengo una duda" u otra cosa → submenú de ayuda (NO escala; deja retomar).
+      return advance('HELP');
+    }
+
+    case 'HELP': {
+      // MENU_PRINCIPAL y HABLAR_PERSONA ya se atienden en los atajos globales.
+      const yes =
+        pick === 'REG_SI' ||
+        /\b(si|sí|empecemos|empezar|empieza|registr|continuar|seguir|dale|listo)\b/i.test(
+          text,
+        );
+      if (yes) return advance('REG_FULLNAME');
+      return reask('No te entendí 🙏. Elige una opción:');
     }
 
     case 'REG_FULLNAME': {

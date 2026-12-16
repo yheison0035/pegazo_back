@@ -68,6 +68,8 @@ accesos. Todo queda en el panel **Plataforma → Prospectos**.
    | `WHATSAPP_BOT_APP_SECRET` | App secret (Meta → App → Configuración → Básico) |
    | `WHATSAPP_BOT_NOTIFY_TO` | *(opcional)* número para avisos; por defecto el de la landing |
    | `WHATSAPP_API_VERSION` | *(opcional)* por defecto `v20.0` |
+   | `WHATSAPP_BOT_IDLE_MINUTES` | *(opcional)* minutos de silencio antes de re-preguntar; por defecto 60 |
+   | `PLATFORM_LEADS_ALERT_EMAIL` | *(opcional)* correo que recibe el aviso de prospecto nuevo; por defecto `pegazo.crm@gmail.com` |
 
 5. **Webhook en Meta** (WhatsApp → Configuración → Webhooks):
    - Callback URL: `https://admineuropeatvstoreback-production.up.railway.app/webhooks/platform-leads`
@@ -117,7 +119,7 @@ número de confirmación de pedidos (318) queda intacto aunque comparta la misma
   (filtro *Activos / Archivados / Todos*); eliminar borra el prospecto y su conversación
   (cascade) y pide confirmación.
 
-## Validaciones del bot (estilo tabot)
+## Validaciones y navegación del bot (estilo tabot)
 
 - Mensajes que no son texto ni botón (audio, imagen, sticker, ubicación…): el bot **no
   avanza**; pide escribir o usar los botones y repite la pregunta.
@@ -125,6 +127,17 @@ número de confirmación de pedidos (318) queda intacto aunque comparta la misma
   **celular** colombiano (10 dígitos, empieza por 3); **correo** con formato válido;
   **fecha** dd/mm/aaaa; **nombre** con nombre y apellido. Si algo está mal, re-pregunta con
   una pista sin perder el avance.
+- **Navegación**: en cualquier momento el cliente escribe *menú* (o "principal/inicio")
+  para empezar de nuevo, o *anterior* (o "atrás/volver") para regresar un paso.
+- **"Tengo una duda"** ya **no escala**: abre un submenú (Sí empecemos / Menú principal /
+  Hablar con una persona), así el cliente puede retomar el registro. El bot solo se calla
+  (modo humano) cuando el paso es `HANDOFF` (pidió persona o alguien del equipo respondió
+  desde el panel) o el negocio quedó `GANADO`/`PERDIDO`.
+- **Re-enganche por inactividad**: un cron (cada 10 min) le pregunta *"¿sigues interesado?"*
+  a quien dejó la conversación a medias y lleva `WHATSAPP_BOT_IDLE_MINUTES` (por defecto 60)
+  sin escribir, una sola vez y solo dentro de la ventana de 24h de WhatsApp.
+- **Aviso por correo**: cuando un cliente **nuevo** escribe, se envía un correo a
+  `PLATFORM_LEADS_ALERT_EMAIL` (por defecto `pegazo.crm@gmail.com`) para avisar al equipo.
 
 ## Notas
 
