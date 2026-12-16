@@ -1,6 +1,15 @@
 // Genera el PDF de la factura de una venta con pdfmake (sin navegador headless).
 // Usa las 14 fuentes estándar de PDF (Helvetica), así que no requiere archivos
 // .ttf ni vfs. Sirve para ventas normales y electrónicas.
+//
+// Replica EXACTAMENTE los datos que imprime la factura POS
+// (src/utils/printInvoice.js del CRM): logo, datos de la empresa/local, régimen
+// de IVA, sello de factura/plan separe, forma y método de pago, efectivo
+// recibido y cambio, vendedor, cliente, detalle de ítems, totales (base + IVA o
+// subtotal, descuento, total, abonado/saldo), observaciones, QR de verificación
+// y pie legal. La marca (logo/NIT/etc.) la resuelve el servicio antes de llamar
+// (regla multi-sede) y se pasa en `opts`.
+//
 // pdfmake 0.3.x exporta un singleton como `module.exports`. Usamos
 // `import = require` para obtener la instancia real (no un namespace de
 // solo-lectura), de modo que `this` se enlace bien en setFonts/createPdf/etc.
@@ -8,7 +17,6 @@ import pdfMake = require('pdfmake');
 import type { TDocumentDefinitions } from 'pdfmake/interfaces';
 
 // Registra las fuentes estándar de PDF (no necesitan archivos .ttf/vfs).
-// `import * as` conserva el enlace de `this` al singleton de pdfmake.
 pdfMake.setFonts({
   Helvetica: {
     normal: 'Helvetica',
@@ -36,10 +44,10 @@ const STANDARD_FONTS = new Set([
   'ZapfDingbats',
 ]);
 
-// La factura no usa imágenes ni recursos externos. Bloqueamos cualquier
-// descarga por URL (evita SSRF si algún dato llegara con una URL) y, en local,
-// permitimos solo los nombres/archivos de las fuentes estándar que pdfkit
-// carga internamente; cualquier otra ruta local queda bloqueada.
+// Bloqueamos cualquier descarga por URL (evita SSRF si algún dato llegara con
+// una URL). Las imágenes (logo y QR) se pasan ya como data URI base64, resueltas
+// por el servicio; no requieren acceso por URL ni a disco. En local, permitimos
+// solo los nombres/archivos de las fuentes estándar que pdfkit carga.
 pdfMake.setUrlAccessPolicy(() => false);
 pdfMake.setLocalAccessPolicy((path: string) => {
   const p = String(path);
@@ -48,9 +56,9 @@ pdfMake.setLocalAccessPolicy((path: string) => {
 
 const ORANGE = '#EA5B0C';
 const GRAY = '#6b7280';
+const INK = '#111827';
 
-const cop = (n: any) =>
-  '$' + Math.round(Number(n) || 0).toLocaleString('es-CO');
+const cop = (n: any) => '$' + Math.round(Number(n) || 0).toLocaleString('es-CO');
 
 const fmtDate = (d: any) => {
   try {
@@ -71,8 +79,35 @@ const hidePlaceholder = (c?: string | null) =>
     ? c
     : null;
 
-export function buildSaleInvoicePdf(sale: any): Promise<Buffer> {
-  const company = sale?.local?.company || {};
+export interface InvoicePdfBrand {
+  name?: string | null;
+  logo?: string | null;
+  nit?: string | null;
+  email?: string | null;
+  phone?: string | null;
+  address?: string | null;
+}
+
+export interface InvoicePdfOptions {
+  // Marca ya resuelta por el servicio (regla multi-sede: local vs empresa).
+  brand?: InvoicePdfBrand;
+  // Logo y QR ya descargados y convertidos a data URI base64 (o null si falló).
+  logoDataUri?: string | null;
+  qrDataUri?: string | null;
+  // Régimen de IVA de la empresa/venta (true = responsable de IVA).
+  responsableIVA?: boolean | null;
+  // Nombre del vendedor (sale.user.name).
+  sellerName?: string | null;
+  // Plan separe: abonado y saldo pendiente (si se conocen).
+  paid?: number | null;
+  saldo?: number | null;
+}
+
+export function buildSaleInvoicePdf(
+  sale: any,
+  opts: InvoicePdfOptions = {},
+): Promise<Buffer> {
+  const brand = opts.brand || {};
   const cust = sale?.customer || sale?.ecommerceCustomer || null;
   const items = sale?.items || [];
 
@@ -86,17 +121,38 @@ export function buildSaleInvoicePdf(sale: any): Promise<Buffer> {
   const showTax = taxTotal > 0;
   const isElectronic = sale?.invoiceType === 'ELECTRONICA';
 
-  // Encabezado del documento.
-  const title = isElectronic
-    ? `FACTURA ELECTRÓNICA DE VENTA${
-        sale?.eInvoiceNumber ? `\nNo. ${sale.eInvoiceNumber}` : ''
-      }`
-    : 'FACTURA DE VENTA';
+  // Régimen de IVA (igual que el POS): venta > empresa > "hay IVA cobrado".
+  const responsableIVA =
+    opts.responsableIVA != null ? opts.responsableIVA : showTax;
+  const regimenText = responsableIVA
+    ? 'Responsable de IVA'
+    : 'No responsable de IVA';
+
+  // Forma de pago (igual que el POS).
+  const isLayaway = sale?.paymentStatus === 'PLAN_SEPARE';
+  const isCredito = sale?.paymentStatus === 'FIADO';
+  const formaPago = isLayaway ? 'Plan separe' : isCredito ? 'Crédito' : 'Contado';
+
+  // Efectivo recibido y cambio (solo ventas en efectivo con recibido guardado).
+  const cashReceived = Number(sale?.cashReceived) || 0;
+  const showCash = sale?.paymentMethod === 'EFECTIVO' && cashReceived > 0;
+  const changeDue = showCash ? Math.max(0, cashReceived - total) : 0;
+
+  // Plan separe: abonado / saldo pendiente.
+  const paid = Number(opts.paid) || 0;
+  const saldo =
+    opts.saldo != null ? Number(opts.saldo) : Math.max(0, total - paid);
+
+  // Sello del comprobante.
+  const stamp = isLayaway
+    ? 'PLAN SEPARE'
+    : isElectronic
+      ? 'FACTURA ELECTRÓNICA DE VENTA'
+      : 'FACTURA DE VENTA';
 
   // Filas de la tabla de ítems.
   const itemRows = items.map((it: any) => {
-    const name =
-      it?.variant?.inventory?.name || it?.service?.name || 'Ítem';
+    const name = it?.variant?.inventory?.name || it?.service?.name || 'Ítem';
     const color = hidePlaceholder(it?.variant?.color);
     const disc = Number(it?.discount) || 0;
     const label = [
@@ -122,73 +178,148 @@ export function buildSaleInvoicePdf(sale: any): Promise<Buffer> {
   } else {
     totalsBody.push(['Subtotal', cop(total)]);
   }
-  if (discountTotal > 0) totalsBody.push(['Descuento', `- ${cop(discountTotal)}`]);
+  if (discountTotal > 0)
+    totalsBody.push(['Descuento', `- ${cop(discountTotal)}`]);
 
+  // Datos del cliente.
+  const custName = cust?.name || null;
+  const custDoc = cust ? cust.document || cust.documentNumber : null;
+  const custAddr = cust?.address || null;
+  const custCity = cust?.city || null;
+  const custPhone = cust?.phone || null;
+  const custEmail = cust?.email || null;
   const customerLines = cust
     ? [
-        cust.name ? `Cliente: ${cust.name}` : null,
-        cust.document || cust.documentNumber
-          ? `Documento: ${cust.document || cust.documentNumber}`
-          : null,
-        cust.phone ? `Teléfono: ${cust.phone}` : null,
-        cust.email ? `Correo: ${cust.email}` : null,
+        custName ? `Cliente: ${custName}` : null,
+        custDoc ? `Documento: ${custDoc}` : null,
+        custAddr ? `Dirección: ${custAddr}` : null,
+        custCity ? `Ciudad: ${custCity}` : null,
+        custPhone ? `Teléfono: ${custPhone}` : null,
+        custEmail ? `Correo: ${custEmail}` : null,
       ].filter(Boolean)
     : ['Cliente: Consumidor final'];
 
+  // Líneas de "clave: valor" para la cabecera de la venta.
+  const kv = (k: string, v: string) => ({
+    columns: [
+      { text: k, color: GRAY, fontSize: 9, width: 120 },
+      { text: v, fontSize: 9, bold: true, width: '*', alignment: 'right' },
+    ],
+    margin: [0, 1, 0, 1] as [number, number, number, number],
+  });
+
+  const metaLines: any[] = [
+    kv('N° de factura', String(sale?.code || '—')),
+  ];
+  if (isElectronic && sale?.eInvoiceNumber)
+    metaLines.push(kv('N° electrónica', String(sale.eInvoiceNumber)));
+  metaLines.push(kv('Fecha', fmtDate(sale?.saleDate || sale?.createdAt)));
+  metaLines.push(kv('Forma de pago', formaPago));
+  metaLines.push(kv('Método de pago', sale?.paymentMethod || '—'));
+  if (showCash) {
+    metaLines.push(kv('Efectivo recibido', cop(cashReceived)));
+    metaLines.push(kv('Cambio', cop(changeDue)));
+  }
+  metaLines.push(kv('Vendedor', opts.sellerName || '—'));
+
+  // Encabezado de la empresa (centrado, estilo recibo).
+  const headerStack: any[] = [];
+  if (opts.logoDataUri) {
+    headerStack.push({
+      image: opts.logoDataUri,
+      fit: [140, 90],
+      alignment: 'center',
+      margin: [0, 0, 0, 8],
+    });
+  }
+  headerStack.push({
+    text: brand.name || 'Tienda',
+    style: 'bizName',
+    alignment: 'center',
+  });
+  if (brand.nit)
+    headerStack.push({
+      text: `NIT: ${brand.nit}`,
+      alignment: 'center',
+      color: GRAY,
+      fontSize: 9,
+    });
+  if (brand.address)
+    headerStack.push({
+      text: brand.address,
+      alignment: 'center',
+      color: GRAY,
+      fontSize: 9,
+    });
+  if (brand.phone)
+    headerStack.push({
+      text: `Tel: +57 ${brand.phone}`,
+      alignment: 'center',
+      color: GRAY,
+      fontSize: 9,
+    });
+  if (brand.email)
+    headerStack.push({
+      text: brand.email,
+      alignment: 'center',
+      color: GRAY,
+      fontSize: 9,
+    });
+  headerStack.push({
+    text: regimenText,
+    alignment: 'center',
+    color: GRAY,
+    fontSize: 8,
+    margin: [0, 2, 0, 0],
+  });
+
   const dd: TDocumentDefinitions = {
     pageSize: 'A4',
-    pageMargins: [40, 40, 40, 50],
+    pageMargins: [40, 40, 40, 60],
     defaultStyle: { font: 'Helvetica', fontSize: 10, color: '#1f2937' },
     content: [
+      ...headerStack,
+      // Sello del comprobante.
       {
-        columns: [
-          [
-            { text: company.name || 'Tienda', style: 'bizName' },
-            company.nit
-              ? { text: `NIT: ${company.nit}`, color: GRAY, fontSize: 9 }
-              : null,
-            sale?.local?.address || company.address
-              ? {
-                  text: sale?.local?.address || company.address,
-                  color: GRAY,
-                  fontSize: 9,
-                }
-              : null,
-            company.phone
-              ? { text: `Tel: ${company.phone}`, color: GRAY, fontSize: 9 }
-              : null,
-            company.email
-              ? { text: company.email, color: GRAY, fontSize: 9 }
-              : null,
-          ].filter(Boolean),
-          [
-            { text: title, style: 'docTitle', alignment: 'right' },
-            {
-              text: `No. ${sale?.code || ''}`,
-              alignment: 'right',
-              bold: true,
-              margin: [0, 6, 0, 0],
-            },
-            {
-              text: fmtDate(sale?.saleDate),
-              alignment: 'right',
-              color: GRAY,
-              fontSize: 9,
-            },
-          ],
-        ],
+        table: {
+          widths: ['*'],
+          body: [[{ text: stamp, style: 'stamp', alignment: 'center' }]],
+        },
+        layout: {
+          hLineWidth: () => 1,
+          vLineWidth: () => 1,
+          hLineColor: () => ORANGE,
+          vLineColor: () => ORANGE,
+          paddingTop: () => 5,
+          paddingBottom: () => 5,
+        },
+        margin: [120, 14, 120, 10],
       },
-      { text: '', margin: [0, 10, 0, 0] },
+      // Cabecera de la venta (factura, fecha, pago, vendedor).
+      {
+        stack: metaLines,
+        margin: [0, 0, 0, 6],
+      },
       {
         canvas: [
-          { type: 'line', x1: 0, y1: 0, x2: 515, y2: 0, lineWidth: 1, lineColor: '#e5e7eb' },
+          {
+            type: 'line',
+            x1: 0,
+            y1: 0,
+            x2: 515,
+            y2: 0,
+            lineWidth: 0.6,
+            lineColor: '#e5e7eb',
+          },
         ],
       },
+      // Datos del cliente.
       {
         text: customerLines.join('\n'),
-        margin: [0, 12, 0, 12],
+        margin: [0, 10, 0, 10],
         fontSize: 9,
       },
+      // Detalle de ítems.
       {
         table: {
           headerRows: 1,
@@ -212,6 +343,7 @@ export function buildSaleInvoicePdf(sale: any): Promise<Buffer> {
           paddingBottom: () => 6,
         },
       },
+      // Totales.
       {
         columns: [
           { text: '', width: '*' },
@@ -222,7 +354,11 @@ export function buildSaleInvoicePdf(sale: any): Promise<Buffer> {
               widths: ['*', 'auto'],
               body: [
                 ...totalsBody.map((r) => [
-                  { text: r[0], color: GRAY, border: [false, false, false, false] },
+                  {
+                    text: r[0],
+                    color: GRAY,
+                    border: [false, false, false, false],
+                  },
                   {
                     text: r[1],
                     alignment: 'right',
@@ -251,31 +387,96 @@ export function buildSaleInvoicePdf(sale: any): Promise<Buffer> {
                     margin: [0, 4, 0, 0],
                   },
                 ],
+                ...(isLayaway
+                  ? [
+                      [
+                        {
+                          text: 'Abonado',
+                          color: GRAY,
+                          border: [false, false, false, false],
+                          margin: [0, 2, 0, 0],
+                        },
+                        {
+                          text: cop(paid),
+                          alignment: 'right',
+                          bold: true,
+                          color: INK,
+                          border: [false, false, false, false],
+                          margin: [0, 2, 0, 0],
+                        },
+                      ],
+                      [
+                        {
+                          text: 'Saldo pendiente',
+                          bold: true,
+                          border: [false, false, false, false],
+                        },
+                        {
+                          text: cop(saldo),
+                          alignment: 'right',
+                          bold: true,
+                          color: ORANGE,
+                          border: [false, false, false, false],
+                        },
+                      ],
+                    ]
+                  : []),
               ],
             },
             layout: { paddingTop: () => 3, paddingBottom: () => 3 },
           },
         ],
       },
+      // Estado DIAN (electrónica).
       isElectronic && sale?.eInvoiceStatus
         ? {
             text: `Estado DIAN: ${sale.eInvoiceStatus}`,
-            margin: [0, 16, 0, 0],
+            margin: [0, 14, 0, 0],
             color: GRAY,
             fontSize: 9,
           }
         : null,
+      // Observaciones.
+      sale?.notes
+        ? {
+            stack: [
+              { text: 'Observaciones', style: 'th', margin: [0, 14, 0, 2] },
+              { text: String(sale.notes), fontSize: 9, color: '#374151' },
+            ],
+          }
+        : null,
+      // QR de verificación.
+      opts.qrDataUri
+        ? {
+            stack: [
+              {
+                image: opts.qrDataUri,
+                width: 110,
+                alignment: 'center',
+                margin: [0, 18, 0, 4],
+              },
+              {
+                text: 'Verifica tu factura en pegazo.co',
+                alignment: 'center',
+                color: GRAY,
+                fontSize: 8,
+              },
+            ],
+          }
+        : null,
     ].filter(Boolean) as any,
     footer: {
-      text: 'Gracias por tu compra',
+      text: isCredito
+        ? 'Este documento se asimila en todos sus efectos a una letra de cambio de conformidad con el Art. 774 del código de comercio.'
+        : 'Gracias por tu compra.',
       alignment: 'center',
       color: GRAY,
-      fontSize: 9,
-      margin: [0, 16, 0, 0],
+      fontSize: 8,
+      margin: [40, 10, 40, 0],
     },
     styles: {
-      bizName: { fontSize: 15, bold: true, color: '#111827' },
-      docTitle: { fontSize: 12, bold: true, color: ORANGE },
+      bizName: { fontSize: 15, bold: true, color: INK },
+      stamp: { fontSize: 12, bold: true, color: ORANGE },
       th: { bold: true, fontSize: 9, color: '#374151' },
     },
   };

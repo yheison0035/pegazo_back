@@ -660,6 +660,29 @@ export class SalesService {
     return { success: true, data: order };
   }
 
+  // Descarga una imagen (logo, QR) y la devuelve como data URI base64 para
+  // incrustarla en el PDF. Devuelve null si no hay URL o si la descarga falla
+  // (la factura se genera igual, sin esa imagen). Timeout corto para no colgar
+  // el envío si el recurso externo no responde.
+  private async fetchImageDataUri(url?: string | null): Promise<string | null> {
+    if (!url || !/^https?:\/\//i.test(url)) return null;
+    try {
+      const ctrl = new AbortController();
+      const t = setTimeout(() => ctrl.abort(), 6000);
+      const resp = await fetch(url, { signal: ctrl.signal });
+      clearTimeout(t);
+      if (!resp.ok) return null;
+      const type = resp.headers.get('content-type') || '';
+      if (!type.startsWith('image/')) return null;
+      const buf = Buffer.from(await resp.arrayBuffer());
+      if (!buf.length || buf.length > 3_000_000) return null;
+      return `data:${type};base64,${buf.toString('base64')}`;
+    } catch (e: any) {
+      this.logger.warn(`No se pudo descargar la imagen ${url}: ${e?.message}`);
+      return null;
+    }
+  }
+
   // Envía la factura de una venta (normal o electrónica) como PDF adjunto al
   // correo indicado. Usa el SMTP propio de la empresa si está configurado; si no,
   // el correo central (Resend/Brevo).
@@ -680,6 +703,8 @@ export class SalesService {
         customer: true,
         ecommerceCustomer: true,
         local: true,
+        user: true,
+        payments: true,
       },
     });
     if (!sale) throw new NotFoundException('Venta no encontrada');
@@ -691,14 +716,50 @@ export class SalesService {
       where: { id: sale.local.companyId },
       omit: { mailPassword: false },
     });
-    // Para el PDF, la empresa cuelga de local.company.
-    const saleForPdf: any = {
-      ...sale,
-      local: { ...sale.local, company },
-    };
 
-    const pdf = await buildSaleInvoicePdf(saleForPdf);
-    const companyName = company?.mailFromName || company?.name || 'Tienda';
+    // Marca del comprobante (misma regla que la factura POS): si la empresa
+    // tiene varias sedes, usa los datos del LOCAL de la venta (con caída a la
+    // empresa); con una sola sede, los de la empresa. La dirección siempre es la
+    // del local cuando existe.
+    const localCount = await this.prisma.local.count({
+      where: {
+        companyId: sale.local.companyId,
+        status: { not: 'ELIMINADO' as any },
+      },
+    });
+    const brand = resolveBranding(company, sale.local, localCount > 1);
+    brand.address = sale.local?.address || brand.address;
+
+    // Logo (local o empresa) y QR de verificación descargados y convertidos a
+    // data URI para incrustarlos en el PDF (pdfmake tiene bloqueado el acceso
+    // por URL). Si la descarga falla, el PDF simplemente omite esa imagen.
+    const verifyUrl = `https://pegazo.co/verifyCodeSale?code=${sale.code}`;
+    const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(
+      verifyUrl,
+    )}`;
+    const [logoDataUri, qrDataUri] = await Promise.all([
+      this.fetchImageDataUri(brand.logo),
+      this.fetchImageDataUri(qrUrl),
+    ]);
+
+    // Plan separe: abonado y saldo pendiente (igual que la validación pública).
+    const total = Number(sale.totalAmount) || 0;
+    const paid = (sale.payments || []).reduce(
+      (a: number, p: any) => a + Number(p.amount || 0),
+      0,
+    );
+    const saldo = Math.max(0, total - paid);
+
+    const pdf = await buildSaleInvoicePdf(sale, {
+      brand,
+      logoDataUri,
+      qrDataUri,
+      responsableIVA: !!company?.responsableIVA,
+      sellerName: sale.user?.name || null,
+      paid,
+      saldo,
+    });
+    const companyName = company?.mailFromName || brand.name || 'Tienda';
     const smtp = company?.mailHost
       ? {
           host: company.mailHost,
@@ -706,14 +767,21 @@ export class SalesService {
           user: company.mailUser,
           pass: company.mailPassword,
           fromEmail: company.mailFromEmail,
-          fromName: company.mailFromName || company.name,
+          fromName: company.mailFromName || brand.name,
         }
       : undefined;
     const number = sale.eInvoiceNumber || sale.code;
     const subject = `Factura ${number} · ${companyName}`;
-    const html = `<div style="font-family:Arial,Helvetica,sans-serif;color:#1f2937;line-height:1.6">
-      <p>Hola,</p>
-      <p>Adjuntamos la factura <b>${number}</b> de tu compra en <b>${companyName}</b>.</p>
+    // El cuerpo del correo muestra el logo del local/empresa que la envía.
+    const logoHtml = brand.logo
+      ? `<div style="text-align:center;margin-bottom:16px">
+           <img src="${brand.logo}" alt="${brand.name || 'Logo'}" style="max-height:72px;max-width:220px;object-fit:contain" />
+         </div>`
+      : '';
+    const html = `<div style="font-family:Arial,Helvetica,sans-serif;color:#1f2937;line-height:1.6;max-width:520px;margin:0 auto">
+      ${logoHtml}
+      <p>Hola${sale.customer?.name ? ` ${sale.customer.name}` : ''},</p>
+      <p>Adjuntamos la factura <b>${number}</b> de tu compra en <b>${brand.name || companyName}</b>.</p>
       <p>Gracias por tu compra.</p>
     </div>`;
     const res = await this.mail.sendInvoiceEmail({
