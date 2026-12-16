@@ -14,13 +14,22 @@ accesos. Todo queda en el panel **Plataforma → Prospectos**.
 - **No hay demos ni pruebas gratis.** Montar Pegazo implica trabajo de configuración,
   así que el flujo no ofrece "prueba" ni "demo".
 - Para arrancar, el cliente **paga el primer mes ($150.000)**; luego se le **crean las
-  credenciales** y se empieza el montaje con él.
-- El bot solo **recoge los datos necesarios** (tipo de negocio, qué vende, nº de sedes,
-  principal necesidad, sistema actual, nombre y ciudad) y al final **una persona del
-  equipo** toma la conversación para coordinar pago + accesos + módulos.
-- Estados del embudo: `EN_CURSO` → `CALIFICADO` (datos completos, listo para que una
-  persona continúe), `NUEVO_TIPO` (negocio no listado: crear vertical), `HUMANO` (pidió
-  hablar con alguien), y manualmente desde el panel `GANADO` / `PERDIDO`.
+  credenciales** y se empieza el montaje con él por el mismo chat.
+- **Todos los interesados terminan en la captura de datos de registro.** El bot:
+  1. Califica el negocio (tipo, qué vende, nº de sedes, principal necesidad, sistema
+     actual, nombre, ciudad). Si el negocio no está listado, salta el cuestionario y lo
+     marca para crear el vertical, pero **igual lo lleva al registro**.
+  2. Da el precio y el modelo (pago → credenciales → montaje) y pregunta
+     *"¿Avanzamos con tu registro?"*.
+  3. Al aceptar, **captura los datos para crear las credenciales**: nombre completo,
+     cédula, celular, correo de la empresa, fecha de nacimiento, nombre de la empresa y
+     NIT. Informa que **facturación y nómina electrónica arrancan en febrero**.
+  4. Cierra confirmando los datos y **avisa al equipo** para crear accesos y coordinar
+     el pago. Los datos quedan en `profile` del lead (visibles en el panel).
+- Estados del embudo: `EN_CURSO` → `CALIFICADO` (registro completo, crear credenciales),
+  `NUEVO_TIPO` (negocio no listado: crear vertical; igual trae datos de registro),
+  `HUMANO` (pidió hablar con alguien o tiene dudas antes de registrarse), y manualmente
+  desde el panel `GANADO` / `PERDIDO`.
 
 ## Piezas
 

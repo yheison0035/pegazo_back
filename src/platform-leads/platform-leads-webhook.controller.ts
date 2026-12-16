@@ -115,9 +115,9 @@ export class PlatformLeadsWebhookController {
     const to = await this.leads.getNotifyNumber();
     if (!to) return;
     const labels: Record<string, string> = {
-      NUEVO_TIPO: '🆕 Negocio nuevo por crear (vertical)',
+      NUEVO_TIPO: '🆕 Negocio nuevo por crear (vertical) — con datos de registro',
       HUMANO: '🙋 Quiere hablar con una persona',
-      CALIFICADO: '✅ Lead calificado — datos completos, coordina pago y accesos',
+      CALIFICADO: '✅ Registro completo — crea credenciales y coordina el pago',
     };
     const title = labels[status] || `Lead: ${status}`;
     const body =

@@ -36,21 +36,35 @@ export interface LeadProfile {
   currentSystem?: CurrentSystem;
   name?: string;
   city?: string;
+  // Datos de registro para crear las credenciales (los captura el bot al final).
+  fullName?: string; // nombre completo
+  idNumber?: string; // número de cédula
+  cellphone?: string; // número de celular
+  companyEmail?: string; // correo de la empresa
+  birthDate?: string; // fecha de nacimiento
+  companyName?: string; // nombre de la empresa
+  nit?: string; // NIT
 }
 
 export type Step =
   | 'START'
   | 'ASK_BUSINESS'
   | 'ASK_BUSINESS_OTHER'
-  | 'ASK_NAME_NEWTYPE'
   | 'ASK_SELLS'
   | 'ASK_LOCALS'
   | 'ASK_PAIN'
   | 'ASK_CURRENT'
   | 'ASK_NAME'
   | 'ASK_CITY'
-  | 'SUMMARY'
-  | 'CLOSE_CHOICE'
+  | 'SUMMARY' // cierre: precio + modelo, pregunta si avanzamos con el registro
+  // Captura de datos para crear las credenciales (todos los leads terminan aquí).
+  | 'REG_FULLNAME'
+  | 'REG_ID'
+  | 'REG_CELL'
+  | 'REG_EMAIL'
+  | 'REG_BIRTH'
+  | 'REG_COMPANY'
+  | 'REG_NIT'
   | 'DONE'
   | 'HANDOFF';
 
@@ -225,13 +239,18 @@ function question(step: Step, profile: LeadProfile): BotReply {
       return {
         text: 'Perfecto 👍 Cuéntame en pocas palabras, *¿a qué se dedica tu negocio?*',
       };
-    case 'ASK_NAME_NEWTYPE':
-      return {
-        text:
-          '¡Tranquilo! Pegazo se adapta a cualquier negocio 💪 Lo tuyo lo montamos ' +
-          'personalizado para que te quede perfecto.\n\n¿*Cómo te llamas*? Así una ' +
-          'persona del equipo te contacta y te lo deja listo.',
-      };
+    case 'REG_ID':
+      return { text: '2️⃣ Tu *número de cédula*:' };
+    case 'REG_CELL':
+      return { text: '3️⃣ Tu *número de celular*:' };
+    case 'REG_EMAIL':
+      return { text: '4️⃣ El *correo de la empresa*:' };
+    case 'REG_BIRTH':
+      return { text: '5️⃣ Tu *fecha de nacimiento* (día/mes/año):' };
+    case 'REG_COMPANY':
+      return { text: '6️⃣ El *nombre de la empresa*:' };
+    case 'REG_NIT':
+      return { text: '7️⃣ El *NIT* de la empresa:' };
     case 'ASK_SELLS':
       return {
         text: 'Listo. ¿Tu negocio vende *productos, servicios o ambos*?',
@@ -272,19 +291,66 @@ function question(step: Step, profile: LeadProfile): BotReply {
 }
 
 function closing(profile: LeadProfile): BotReply {
-  const mods = recommendModules(profile);
-  const list = mods.map((m) => `• ${m}`).join('\n');
+  const atypical = profile.vertical === 'ATIPICO';
   const name = profile.name ? `, ${profile.name}` : '';
+  const intro = atypical
+    ? `¡Gracias por contarme${name}! Tu negocio lo montamos *personalizado* para que te quede perfecto 💪`
+    : `¡Listo${name}! Ya tengo lo principal de tu negocio 🙌\n\n` +
+      `Por lo que me cuentas, en Pegazo trabajarías con:\n\n` +
+      recommendModules(profile)
+        .map((m) => `• ${m}`)
+        .join('\n');
   return {
     text:
-      `¡Listo${name}! Ya tengo lo principal de tu negocio 🙌\n\n` +
-      `Por lo que me cuentas, en Pegazo trabajarías con:\n\n${list}\n\n` +
+      `${intro}\n\n` +
       `*¿Cómo arrancamos?* Pegazo es *${money(PEGAZO_PRICE_MONTHLY)}/mes*, sin instalación ni ` +
       `permanencia. Para empezar confirmas el pago del primer mes, te creamos tus credenciales ` +
-      `de acceso y nos ponemos a montar tu negocio contigo.\n\n` +
-      `Ahora *una persona de nuestro equipo te escribe por aquí mismo* para coordinar el pago, ` +
-      `crear tus accesos y afinar contigo los módulos. ¡Hablamos en un momentito! 👋`,
+      `de acceso y, por este mismo chat, vamos ajustando Pegazo a tu negocio.\n\n` +
+      `¿Avanzamos con tu registro?`,
+    options: [
+      { id: 'REG_SI', label: 'Sí, empecemos' },
+      { id: 'REG_DUDA', label: 'Tengo una duda' },
+    ],
+    optionsStyle: 'buttons',
   };
+}
+
+/** Mensaje que abre la captura de datos de registro (y el aviso de facturación). */
+function registrationIntro(): BotReply {
+  return {
+    text:
+      '¡Perfecto! 🙌 Sí señor, le crearemos sus credenciales para que pueda acceder y, por ' +
+      'este mismo chat, iremos ajustando Pegazo a su necesidad.\n\n' +
+      'ℹ️ *Facturación electrónica y nómina electrónica*: se habilitan a partir de *febrero*.\n\n' +
+      'Para crear tus accesos, por favor compárteme estos datos (puedes enviarlos uno por uno):\n\n' +
+      '1️⃣ Tu *nombre completo*:',
+  };
+}
+
+/** Confirmación final con los datos capturados; cierra y escala para crear accesos. */
+function registrationDone(p: LeadProfile): BotReply {
+  const rows = [
+    p.fullName && `• Nombre: ${p.fullName}`,
+    p.idNumber && `• Cédula: ${p.idNumber}`,
+    p.cellphone && `• Celular: ${p.cellphone}`,
+    p.companyEmail && `• Correo: ${p.companyEmail}`,
+    p.birthDate && `• Nacimiento: ${p.birthDate}`,
+    p.companyName && `• Empresa: ${p.companyName}`,
+    p.nit && `• NIT: ${p.nit}`,
+  ]
+    .filter(Boolean)
+    .join('\n');
+  const who = p.fullName ? p.fullName.split(/\s+/)[0] : profileFirstName(p);
+  return {
+    text:
+      `¡Gracias${who ? `, ${who}` : ''}! 🙌 Recibí tus datos:\n\n${rows}\n\n` +
+      `Ahora una persona de nuestro equipo te escribe por aquí mismo para *crear tus ` +
+      `credenciales* y coordinar el pago del primer mes. ¡En un momentito te dejamos andando! 🚀`,
+  };
+}
+
+function profileFirstName(p: LeadProfile): string {
+  return p.name || '';
 }
 
 // ─────────────────────────────────────────────────────────────────────────
@@ -341,14 +407,16 @@ export function handleMessage(
 
   const advance = (to: Step): EngineResult => {
     state.step = to;
-    // El resumen es el CIERRE del bot: ya tiene los datos, da precio + modelo de
-    // pago y pasa la conversación a una persona. No ofrece pruebas ni demos.
-    if (to === 'SUMMARY') return { reply: closing(p), state, terminal: true };
+    // El resumen da precio + modelo y pregunta si avanzamos con el registro.
+    // No es terminal: espera la confirmación para capturar los datos.
+    if (to === 'SUMMARY') return { reply: closing(p), state, terminal: false };
     return { reply: question(to, p), state, terminal: false };
   };
 
-  // Atajo global: si en cualquier punto pide un humano.
-  if (/\b(humano|persona|asesor|hablar con|llamar|llamada)\b/i.test(text)) {
+  // Atajo global: si pide un humano (desactivado durante el registro para no
+  // perder los datos que está enviando).
+  const inRegistration = state.step.startsWith('REG_');
+  if (!inRegistration && /\b(humano|persona|asesor|hablar con|llamar|llamada)\b/i.test(text)) {
     state.step = 'HANDOFF';
     state.escalated = true;
     state.escalationReason = 'El cliente pidió hablar con una persona';
@@ -396,30 +464,14 @@ export function handleMessage(
         p.vertical = BUSINESS_OPTIONS.find((x) => x.id === id)!.vertical;
         return advance(nextStepAfter('ASK_BUSINESS_OTHER', p));
       }
-      // Negocio que no tenemos → NO interrogar con el cuestionario genérico;
-      // capturar nombre y escalar a una persona para crear el vertical.
+      // Negocio que no tenemos → saltamos el cuestionario genérico (una persona
+      // creará el vertical), pero igual lo llevamos al cierre + registro para
+      // capturar sus datos. Queda marcado como NUEVO_TIPO.
       p.vertical = 'ATIPICO';
       state.escalated = true;
       state.escalationReason =
         `Crear vertical nuevo para: "${p.businessTypeLabel}"`;
-      return advance('ASK_NAME_NEWTYPE');
-    }
-
-    case 'ASK_NAME_NEWTYPE': {
-      p.name = cleanName(text);
-      state.step = 'HANDOFF';
-      // escalated/escalationReason ya quedaron marcados arriba.
-      return {
-        reply: {
-          text:
-            (p.name ? `¡Listo, ${p.name}! ` : '¡Listo! ') +
-            'Ya le paso tu info a una persona del equipo para montar tu tipo de ' +
-            'negocio en Pegazo y activártelo bien hecho. Te escribimos a este mismo ' +
-            'WhatsApp en un momentito 🙌',
-        },
-        state,
-        terminal: true,
-      };
+      return advance('SUMMARY');
     }
 
     case 'ASK_SELLS':
@@ -446,23 +498,61 @@ export function handleMessage(
       p.city = text || undefined;
       return advance('SUMMARY');
 
-    case 'SUMMARY':
-    case 'CLOSE_CHOICE': {
-      // Ya cerramos y escalamos; si el cliente sigue escribiendo, lo dejamos en
-      // manos de una persona para que continúe (pago, credenciales, módulos).
+    case 'SUMMARY': {
+      // Cierre: ¿avanzamos con el registro? Sí → captura de datos. Duda → persona.
+      const yes =
+        pick === 'REG_SI' ||
+        /\b(si|sí|dale|listo|empecemos|empezar|empieza|quiero|ok|vale|arranca|hagámoslo|hagamoslo)\b/i.test(
+          text,
+        );
+      if (yes) {
+        state.step = 'REG_FULLNAME';
+        return { reply: registrationIntro(), state, terminal: false };
+      }
+      // "Tengo una duda" u otra cosa → la ve una persona.
       state.step = 'HANDOFF';
       state.escalated = true;
-      state.escalationReason = 'El cliente sigue escribiendo tras el cierre';
+      state.escalationReason =
+        state.escalationReason || 'Tiene dudas antes de registrarse';
       return {
         reply: {
           text:
-            'Ya le pasé tus datos a una persona del equipo para que siga contigo por aquí ' +
-            'mismo y coordinen el pago y tus accesos. Si tienes una duda puntual, déjamela ' +
-            'y se la adelanto 🙌',
+            'Con gusto 🙌 Cuéntame tu duda por aquí y le digo a una persona del equipo ' +
+            'que te escriba para resolverla y dejarte andando.',
         },
         state,
         terminal: true,
       };
+    }
+
+    case 'REG_FULLNAME':
+      p.fullName = text || undefined;
+      return advance('REG_ID');
+
+    case 'REG_ID':
+      p.idNumber = text || undefined;
+      return advance('REG_CELL');
+
+    case 'REG_CELL':
+      p.cellphone = text || undefined;
+      return advance('REG_EMAIL');
+
+    case 'REG_EMAIL':
+      p.companyEmail = text || undefined;
+      return advance('REG_BIRTH');
+
+    case 'REG_BIRTH':
+      p.birthDate = text || undefined;
+      return advance('REG_COMPANY');
+
+    case 'REG_COMPANY':
+      p.companyName = text || undefined;
+      return advance('REG_NIT');
+
+    case 'REG_NIT': {
+      p.nit = text || undefined;
+      state.step = 'DONE';
+      return { reply: registrationDone(p), state, terminal: true };
     }
 
     default:

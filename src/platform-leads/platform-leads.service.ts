@@ -44,13 +44,13 @@ export class PlatformLeadsService {
   ): PlatformLeadStatus {
     if (current === 'GANADO' || current === 'PERDIDO') return current;
     const reason = state.escalationReason || '';
-    // Negocio no listado → hay que crear el vertical antes de montarlo.
-    if (state.step === 'HANDOFF' && reason.startsWith('Crear vertical nuevo'))
-      return 'NUEVO_TIPO';
-    // Pidió explícitamente una persona, o siguió escribiendo tras el cierre.
+    // Negocio no listado → hay que crear el vertical antes de montarlo (aunque
+    // igual complete el registro, prima esta marca para que una persona lo arme).
+    if (reason.startsWith('Crear vertical nuevo')) return 'NUEVO_TIPO';
+    // Cierre con datos completos (registro terminado) → listo para crear accesos.
+    if (terminal && state.step === 'DONE') return 'CALIFICADO';
+    // Pidió una persona, o tiene dudas antes de registrarse.
     if (state.escalated) return 'HUMANO';
-    // Cierre normal: ya tiene todos los datos, listo para que una persona
-    // coordine pago + credenciales + montaje.
     if (terminal) return 'CALIFICADO';
     return 'EN_CURSO';
   }
