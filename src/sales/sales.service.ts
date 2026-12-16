@@ -1226,6 +1226,9 @@ export class SalesService {
     // Si llega un método del catálogo, su "code" define el comportamiento base
     // (enum paymentMethod) que usa toda la lógica de caja/banco/fiado.
     let paymentMethodCatalogId: number | null = null;
+    // Plazo de desembolso propio de la entidad de financiación (si se eligió una
+    // del catálogo con días configurados). null → se usa el de la empresa.
+    let financingDaysOverride: number | null = null;
     if (dto.paymentMethodCatalogId) {
       const pm = await this.prisma.paymentMethodCatalog.findFirst({
         where: {
@@ -1236,6 +1239,7 @@ export class SalesService {
       if (pm) {
         paymentMethodCatalogId = pm.id;
         dto.paymentMethod = pm.code; // autoritativo: comportamiento base
+        financingDaysOverride = pm.financingDays ?? null;
       }
     }
 
@@ -1539,7 +1543,9 @@ export class SalesService {
             ? {
                 financingExpectedAt: estimateDisbursementDate(
                   saleDate,
-                  fiscal?.financingDisbursementDays ?? 8,
+                  financingDaysOverride ??
+                    fiscal?.financingDisbursementDays ??
+                    8,
                 ),
               }
             : {}),

@@ -1822,6 +1822,11 @@ model PaymentMethodCatalog {
   name      String
   code      PaymentMethod
   status    Status        @default(ACTIVO)
+  // Solo para entidades de financiación (code FINANCIERA/ADDI): plazo en días en
+  // que ESTA entidad desembolsa el dinero. null = usa el plazo por defecto de la
+  // empresa (Company.financingDisbursementDays). Permite que ADDI gire a 8 días
+  // y Sistecrédito a 15, por ejemplo.
+  financingDays Int?
   createdAt DateTime      @default(now())
   updatedAt DateTime      @updatedAt
 

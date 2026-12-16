@@ -6,6 +6,17 @@ import {
 } from '@nestjs/common';
 import { PaymentMethod, Role } from '@prisma/client';
 import { PrismaService } from '@/prisma.service';
+import { FINANCING_CODES } from '@/common/financing.util';
+
+// Normaliza el plazo de desembolso: solo aplica a entidades de financiación.
+// Devuelve un entero 0–365 o null (usa el plazo por defecto de la empresa).
+function normalizeFinancingDays(code: any, raw: any): number | null {
+  if (!(FINANCING_CODES as readonly string[]).includes(code)) return null;
+  if (raw === undefined || raw === null || raw === '') return null;
+  const n = Math.round(Number(raw));
+  if (!Number.isFinite(n) || n < 0 || n > 365) return null;
+  return n;
+}
 
 const ADMIN_ROLES: Role[] = [Role.SUPER_ADMIN, Role.ADMIN];
 
@@ -92,7 +103,12 @@ export class PaymentMethodsService {
     });
     if (dup) throw new BadRequestException('Ya existe un método con ese nombre');
     const row = await this.prisma.paymentMethodCatalog.create({
-      data: { companyId: user.companyId, name, code },
+      data: {
+        companyId: user.companyId,
+        name,
+        code,
+        financingDays: normalizeFinancingDays(code, dto?.financingDays),
+      },
     });
     return { success: true, data: row };
   }
@@ -107,7 +123,7 @@ export class PaymentMethodsService {
 
   async update(user: any, id: number, dto: any) {
     this.assertAdmin(user);
-    await this.own(user, id);
+    const current = await this.own(user, id);
     const data: any = {};
     if (dto.name !== undefined) {
       const name = String(dto.name).trim().toUpperCase();
@@ -115,6 +131,12 @@ export class PaymentMethodsService {
       data.name = name;
     }
     if (dto.code !== undefined) data.code = this.validateCode(dto.code);
+    // El plazo se normaliza contra el code resultante: si deja de ser financiera
+    // se limpia (null); si lo es, se guarda el valor (o null = plazo de empresa).
+    const finalCode = data.code ?? current.code;
+    if (dto.financingDays !== undefined || dto.code !== undefined) {
+      data.financingDays = normalizeFinancingDays(finalCode, dto.financingDays);
+    }
     const row = await this.prisma.paymentMethodCatalog.update({
       where: { id },
       data,
