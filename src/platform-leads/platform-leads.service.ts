@@ -13,6 +13,12 @@ import {
   UserInput,
   LeadProfile,
 } from './conversation-engine';
+import { WhatsappBotService } from './whatsapp-bot.service';
+
+// El bot solo responde automáticamente mientras el lead está en estos estados.
+// En cualquier otro (HUMANO, CALIFICADO, NUEVO_TIPO, GANADO, PERDIDO) se asume
+// que una persona tomó la conversación: el bot calla y solo guarda lo entrante.
+const BOT_ACTIVE_STATUSES: PlatformLeadStatus[] = ['NUEVO', 'EN_CURSO'];
 
 /**
  * Embudo comercial de Pegazo. Persiste la conversación del bot de captación y
@@ -21,7 +27,10 @@ import {
  */
 @Injectable()
 export class PlatformLeadsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly wa: WhatsappBotService,
+  ) {}
 
   private normPhone(phone: string): string {
     return (phone || '').replace(/\D/g, '');
@@ -63,11 +72,39 @@ export class PlatformLeadsService {
     phoneRaw: string,
     input: UserInput,
     providerMessageId?: string,
-  ): Promise<{ leadId: number; reply: BotReply; terminal: boolean; status: PlatformLeadStatus }> {
+  ): Promise<{
+    leadId: number;
+    reply: BotReply | null;
+    terminal: boolean;
+    status: PlatformLeadStatus;
+  }> {
     const phone = this.normPhone(phoneRaw);
     if (!phone) throw new BadRequestException('Teléfono inválido');
 
     const lead = await this.prisma.platformLead.findUnique({ where: { phone } });
+
+    // Una persona ya tomó la conversación → el bot no responde; solo guarda el
+    // mensaje entrante para que se vea en el panel en tiempo real.
+    if (lead && !BOT_ACTIVE_STATUSES.includes(lead.status)) {
+      await this.prisma.platformLead.update({
+        where: { id: lead.id },
+        data: {
+          lastInboundAt: new Date(),
+          messages: {
+            create: [
+              {
+                direction: 'IN',
+                text: input.optionId
+                  ? `(elige) ${input.optionId}`
+                  : input.text || '',
+                providerMessageId: providerMessageId || null,
+              },
+            ],
+          },
+        },
+      });
+      return { leadId: lead.id, reply: null, terminal: false, status: lead.status };
+    }
 
     // Primer contacto → crear el lead y saludar (el texto inicial no importa).
     if (!lead) {
@@ -178,6 +215,7 @@ export class PlatformLeadsService {
     status?: string;
     vertical?: string;
     escalated?: string;
+    archived?: string;
     q?: string;
     page?: string;
     pageSize?: string;
@@ -187,6 +225,9 @@ export class PlatformLeadsService {
     if (query.vertical) where.vertical = query.vertical;
     if (query.escalated === 'true') where.escalated = true;
     if (query.escalated === 'false') where.escalated = false;
+    // Por defecto se muestran los activos; 'true' solo archivados; 'all' ambos.
+    if (query.archived === 'true') where.archived = true;
+    else if (query.archived !== 'all') where.archived = false;
     if (query.q) {
       const q = query.q.trim();
       where.OR = [
@@ -231,6 +272,58 @@ export class PlatformLeadsService {
     if (dto.notes !== undefined) data.notes = dto.notes;
     const updated = await this.prisma.platformLead.update({ where: { id }, data });
     return { success: true, data: updated };
+  }
+
+  /**
+   * Respuesta MANUAL de una persona del equipo al cliente (desde el panel).
+   * Envía el WhatsApp por la Cloud API, lo guarda y pasa el lead a modo humano
+   * (el bot deja de responder automáticamente a partir de aquí).
+   */
+  async replyManual(id: number, text: string) {
+    const body = (text || '').trim();
+    if (!body) throw new BadRequestException('El mensaje está vacío');
+    const lead = await this.prisma.platformLead.findUnique({ where: { id } });
+    if (!lead) throw new NotFoundException('Prospecto no encontrado');
+
+    const sent = await this.wa.sendText(lead.phone, body);
+
+    // Si el bot aún estaba activo, lo marcamos como tomado por una persona.
+    const status: PlatformLeadStatus = BOT_ACTIVE_STATUSES.includes(lead.status)
+      ? 'HUMANO'
+      : lead.status;
+
+    const updated = await this.prisma.platformLead.update({
+      where: { id },
+      data: {
+        status,
+        escalated: true,
+        lastOutboundAt: new Date(),
+        messages: {
+          create: [{ direction: 'OUT', text: body, meta: { manual: true } }],
+        },
+      },
+      include: { messages: { orderBy: { createdAt: 'asc' } } },
+    });
+    return { success: true, data: updated, sent };
+  }
+
+  /** Archiva o desarchiva un prospecto (lo oculta/recupera del listado activo). */
+  async setArchived(id: number, archived: boolean) {
+    const lead = await this.prisma.platformLead.findUnique({ where: { id } });
+    if (!lead) throw new NotFoundException('Prospecto no encontrado');
+    const updated = await this.prisma.platformLead.update({
+      where: { id },
+      data: { archived },
+    });
+    return { success: true, data: updated };
+  }
+
+  /** Elimina definitivamente un prospecto y toda su conversación (cascade). */
+  async remove(id: number) {
+    const lead = await this.prisma.platformLead.findUnique({ where: { id } });
+    if (!lead) throw new NotFoundException('Prospecto no encontrado');
+    await this.prisma.platformLead.delete({ where: { id } });
+    return { success: true };
   }
 
   /**

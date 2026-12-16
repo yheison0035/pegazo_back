@@ -100,6 +100,8 @@ export interface EngineResult {
 export interface UserInput {
   optionId?: string;
   text?: string;
+  /** El cliente envió algo que no es texto ni opción (audio, imagen, sticker…). */
+  unsupported?: boolean;
 }
 
 // ─────────────────────────────────────────────────────────────────────────
@@ -239,6 +241,8 @@ function question(step: Step, profile: LeadProfile): BotReply {
       return {
         text: 'Perfecto 👍 Cuéntame en pocas palabras, *¿a qué se dedica tu negocio?*',
       };
+    case 'REG_FULLNAME':
+      return { text: '1️⃣ Tu *nombre completo*:' };
     case 'REG_ID':
       return { text: '2️⃣ Tu *número de cédula*:' };
     case 'REG_CELL':
@@ -413,6 +417,28 @@ export function handleMessage(
     return { reply: question(to, p), state, terminal: false };
   };
 
+  // Repite la pregunta del paso actual con una pista, SIN avanzar (estilo tabot).
+  const reask = (hint: string): EngineResult => {
+    const q = state.step === 'SUMMARY' ? closing(p) : question(state.step, p);
+    return { reply: { ...q, text: `${hint}\n\n${q.text}` }, state, terminal: false };
+  };
+
+  const isTerminalStep = state.step === 'DONE' || state.step === 'HANDOFF';
+
+  // El cliente envió algo que no es texto ni opción (audio, imagen, sticker…):
+  // no avanzamos; le pedimos texto o que use los botones.
+  if (!isTerminalStep && input.unsupported) {
+    return reask(
+      'Por ahora solo puedo leer *texto* o los *botones* de arriba 🙏. ' +
+        '¿Me lo escribes, por favor?',
+    );
+  }
+
+  // Sin nada utilizable (ni opción ni texto): repetimos la pregunta.
+  if (!isTerminalStep && !pick && !text) {
+    return reask('No me llegó ningún dato 🙏. ¿Me lo escribes o eliges una opción?');
+  }
+
   // Atajo global: si pide un humano (desactivado durante el registro para no
   // perder los datos que está enviando).
   const inRegistration = state.step.startsWith('REG_');
@@ -525,32 +551,63 @@ export function handleMessage(
       };
     }
 
-    case 'REG_FULLNAME':
-      p.fullName = text || undefined;
+    case 'REG_FULLNAME': {
+      const v = cleanFullName(text);
+      if (!v)
+        return reask('Necesito tu *nombre completo* (nombres y apellidos), en texto 🙏.');
+      p.fullName = v;
       return advance('REG_ID');
+    }
 
-    case 'REG_ID':
-      p.idNumber = text || undefined;
+    case 'REG_ID': {
+      const v = cleanIdNumber(text);
+      if (!v)
+        return reask(
+          'La *cédula* debe ser solo números, sin puntos ni espacios (ej: 1039281123).',
+        );
+      p.idNumber = v;
       return advance('REG_CELL');
+    }
 
-    case 'REG_CELL':
-      p.cellphone = text || undefined;
+    case 'REG_CELL': {
+      const v = cleanCellphone(text);
+      if (!v)
+        return reask(
+          'El *celular* debe ser un número de 10 dígitos que empieza por 3 (ej: 3105551234).',
+        );
+      p.cellphone = v;
       return advance('REG_EMAIL');
+    }
 
-    case 'REG_EMAIL':
-      p.companyEmail = text || undefined;
+    case 'REG_EMAIL': {
+      const v = cleanEmail(text);
+      if (!v)
+        return reask('Ese *correo* no parece válido. Escríbelo completo (ej: nombre@empresa.com).');
+      p.companyEmail = v;
       return advance('REG_BIRTH');
+    }
 
-    case 'REG_BIRTH':
-      p.birthDate = text || undefined;
+    case 'REG_BIRTH': {
+      const v = cleanBirthDate(text);
+      if (!v)
+        return reask('La *fecha de nacimiento* va en formato día/mes/año (ej: 12/05/1990).');
+      p.birthDate = v;
       return advance('REG_COMPANY');
+    }
 
-    case 'REG_COMPANY':
-      p.companyName = text || undefined;
+    case 'REG_COMPANY': {
+      const v = text.trim();
+      if (v.length < 2)
+        return reask('Escríbeme el *nombre de la empresa* 🙏.');
+      p.companyName = v;
       return advance('REG_NIT');
+    }
 
     case 'REG_NIT': {
-      p.nit = text || undefined;
+      const v = cleanNit(text);
+      if (!v)
+        return reask('El *NIT* debe ser solo números, sin puntos (ej: 901234567 o 901234567-1).');
+      p.nit = v;
       state.step = 'DONE';
       return { reply: registrationDone(p), state, terminal: true };
     }
@@ -585,4 +642,60 @@ function cleanName(text: string): string {
   // Primer nombre con mayúscula inicial.
   const first = t.split(/\s+/)[0] || t;
   return first ? first.charAt(0).toUpperCase() + first.slice(1) : t;
+}
+
+// ─────────────────────────────────────────────────────────────────────────
+// Validaciones de los datos de registro (estilo tabot: normaliza y re-pregunta
+// con una pista si el dato está mal). Cédula/celular/NIT se guardan SIN puntos.
+// ─────────────────────────────────────────────────────────────────────────
+const onlyDigits = (s: string) => (s || '').replace(/\D/g, '');
+
+/** Nombre completo: al menos nombre y apellido con letras. */
+export function cleanFullName(text: string): string | null {
+  const t = (text || '').replace(/\s+/g, ' ').trim();
+  const letters = t.replace(/[^A-Za-zÁÉÍÓÚÜÑáéíóúüñ]/g, '');
+  if (letters.length < 3 || t.split(' ').length < 2) return null;
+  return t;
+}
+
+/** Cédula: solo dígitos (quita puntos/espacios), 5–12 dígitos. */
+export function cleanIdNumber(text: string): string | null {
+  const d = onlyDigits(text);
+  return d.length >= 5 && d.length <= 12 ? d : null;
+}
+
+/** Celular colombiano: 10 dígitos que empiezan por 3 (admite prefijo 57). */
+export function cleanCellphone(text: string): string | null {
+  let d = onlyDigits(text);
+  if (d.length === 12 && d.startsWith('57')) d = d.slice(2);
+  return /^3\d{9}$/.test(d) ? d : null;
+}
+
+/** Correo electrónico con formato básico válido. */
+export function cleanEmail(text: string): string | null {
+  const t = (text || '').trim();
+  return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(t) ? t.toLowerCase() : null;
+}
+
+/** Fecha de nacimiento dd/mm/aaaa (admite - . como separador). */
+export function cleanBirthDate(text: string): string | null {
+  const m = (text || '')
+    .trim()
+    .match(/^(\d{1,2})[/\-.](\d{1,2})[/\-.](\d{2,4})$/);
+  if (!m) return null;
+  const dd = parseInt(m[1], 10);
+  const mm = parseInt(m[2], 10);
+  let yyyy = parseInt(m[3], 10);
+  if (m[3].length === 2) yyyy = yyyy > 30 ? 1900 + yyyy : 2000 + yyyy;
+  if (mm < 1 || mm > 12 || dd < 1 || dd > 31) return null;
+  if (yyyy < 1900 || yyyy > new Date().getFullYear()) return null;
+  return `${String(dd).padStart(2, '0')}/${String(mm).padStart(2, '0')}/${yyyy}`;
+}
+
+/** NIT: dígitos sin puntos, con dígito de verificación opcional tras guion. */
+export function cleanNit(text: string): string | null {
+  const cleaned = (text || '').replace(/[.\s]/g, '').trim();
+  const m = cleaned.match(/^(\d{5,15})(?:-?([0-9kK]))?$/);
+  if (!m) return null;
+  return m[2] ? `${m[1]}-${m[2].toUpperCase()}` : m[1];
 }

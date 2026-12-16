@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   ParseIntPipe,
@@ -14,6 +15,7 @@ import { RolesGuard } from '@/auth/guards/roles.guard';
 import { Roles } from '@/auth/roles.decorator';
 import { PlatformLeadsService } from './platform-leads.service';
 import {
+  ReplyPlatformLeadDto,
   SimulatePlatformLeadDto,
   UpdatePlatformLeadDto,
 } from './dto/platform-leads.dto';
@@ -33,6 +35,7 @@ export class PlatformLeadsController {
       status?: string;
       vertical?: string;
       escalated?: string;
+      archived?: string;
       q?: string;
       page?: string;
       pageSize?: string;
@@ -52,6 +55,32 @@ export class PlatformLeadsController {
     @Body() dto: UpdatePlatformLeadDto,
   ) {
     return this.service.updateStatus(id, dto);
+  }
+
+  // Respuesta manual de una persona al cliente (toma la conversación).
+  @Post(':id/reply')
+  reply(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: ReplyPlatformLeadDto,
+  ) {
+    return this.service.replyManual(id, dto.text);
+  }
+
+  // Archivar / desarchivar (se guarda pero se oculta del listado activo).
+  @Post(':id/archive')
+  archive(@Param('id', ParseIntPipe) id: number) {
+    return this.service.setArchived(id, true);
+  }
+
+  @Post(':id/unarchive')
+  unarchive(@Param('id', ParseIntPipe) id: number) {
+    return this.service.setArchived(id, false);
+  }
+
+  // Eliminar definitivamente el prospecto y su conversación.
+  @Delete(':id')
+  remove(@Param('id', ParseIntPipe) id: number) {
+    return this.service.remove(id);
   }
 
   // Prueba el bot end-to-end sin WhatsApp (lo usa el panel).

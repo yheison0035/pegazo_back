@@ -105,6 +105,27 @@ número de confirmación de pedidos (318) queda intacto aunque comparta la misma
 - **Con WhatsApp** (en vivo): escribir al **+57 313 327 4389**; responde el saludo con
   la lista de tipos de negocio y va guiando hasta el cierre.
 
+## Panel de Prospectos (CRM)
+
+- **Conversación en tiempo real**: el detalle se refresca solo cada 4 s y el modal ya
+  no se cierra al guardar estado/notas.
+- **Responder al cliente**: hay un cuadro "Responder al cliente por WhatsApp". Al enviar,
+  el mensaje sale por la Cloud API y el lead pasa a **modo humano** → el bot deja de
+  responder automáticamente (solo guarda lo que entra). El bot vuelve a estar activo solo
+  si el lead está en `NUEVO`/`EN_CURSO`.
+- **Archivar / Eliminar**: botones en el detalle. Archivar lo oculta del listado activo
+  (filtro *Activos / Archivados / Todos*); eliminar borra el prospecto y su conversación
+  (cascade) y pide confirmación.
+
+## Validaciones del bot (estilo tabot)
+
+- Mensajes que no son texto ni botón (audio, imagen, sticker, ubicación…): el bot **no
+  avanza**; pide escribir o usar los botones y repite la pregunta.
+- Datos de registro validados y normalizados: **cédula** y **NIT** se guardan sin puntos;
+  **celular** colombiano (10 dígitos, empieza por 3); **correo** con formato válido;
+  **fecha** dd/mm/aaaa; **nombre** con nombre y apellido. Si algo está mal, re-pregunta con
+  una pista sin perder el avance.
+
 ## Notas
 
 - El bot responde dentro de la ventana de 24h de atención (el cliente inicia), así

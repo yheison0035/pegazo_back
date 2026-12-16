@@ -88,8 +88,10 @@ export class PlatformLeadsWebhookController {
     const input = this.toInput(msg);
     const res = await this.leads.handleInbound(from, input, providerMessageId);
 
-    // Responder al cliente.
-    await this.wa.sendReply(from, res.reply);
+    // Responder al cliente solo si el bot generó respuesta (en modo humano no).
+    if (res.reply) {
+      await this.wa.sendReply(from, res.reply);
+    }
 
     // Avisar al equipo cuando el lead se pone caliente o hay que crear vertical.
     if (res.terminal || ['NUEVO_TIPO', 'HUMANO'].includes(res.status)) {
@@ -107,8 +109,9 @@ export class PlatformLeadsWebhookController {
         return { optionId: i.list_reply?.id, text: i.list_reply?.title };
     }
     if (msg?.type === 'text') return { text: msg.text?.body || '' };
-    // Otros tipos (imagen, audio…): texto vacío; el motor repite la pregunta.
-    return { text: '' };
+    // Otros tipos (audio, imagen, video, sticker, ubicación…): el motor pide que
+    // escriban en texto o usen los botones, sin avanzar ni perder el paso.
+    return { text: '', unsupported: true };
   }
 
   private async notifyTeam(phone: string, status: string): Promise<void> {

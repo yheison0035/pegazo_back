@@ -29,6 +29,12 @@ export class UpdatePlatformLeadDto {
   notes?: string;
 }
 
+export class ReplyPlatformLeadDto {
+  @IsString()
+  @MaxLength(4000)
+  text: string;
+}
+
 export class SimulatePlatformLeadDto {
   @IsString()
   @MaxLength(30)
