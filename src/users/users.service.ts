@@ -526,9 +526,16 @@ export class UsersService {
             // Origen del alta: las auto-registradas solo ven el muro de
             // adaptación hasta que la plataforma las active o les dé días gratis.
             selfRegistered: true,
-            // Control MANUAL de módulos por empresa (superplatform): el CRM lo
-            // usa para mostrar/ocultar cada módulo.
+            // Control MANUAL de módulos por empresa (superplatform) o resultado
+            // del asistente de alta: el CRM lo usa para mostrar/ocultar módulos.
             enabledModules: true,
+            // Resultado del asistente "arma tu CRM" (JSON: wantsWebsite, at). El
+            // CRM lo usa en la bienvenida para adaptar el mensaje de siguientes
+            // pasos (p. ej. si el cliente pidió tienda online).
+            onboarding: true,
+            // Fidelización activada (el asistente/plataforma la enciende). El
+            // CRM lo lee para la bienvenida y las pantallas de clientes.
+            loyaltyEnabled: true,
             // El CRM las usa para mostrar (o no) el módulo de tienda online.
             websiteEnabled: true,
             domain: true,
