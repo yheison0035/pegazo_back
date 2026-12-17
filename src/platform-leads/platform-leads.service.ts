@@ -155,6 +155,9 @@ export class PlatformLeadsService {
     reply: BotReply | null;
     terminal: boolean;
     status: PlatformLeadStatus;
+    /** Mensajes sueltos que el transporte envía DESPUÉS del reply principal
+     * (p. ej. la contraseña sola, para que el cliente la copie de un toque). */
+    extraMessages?: string[];
   }> {
     const phone = this.normPhone(phoneRaw);
     if (!phone) throw new BadRequestException('Teléfono inválido');
@@ -252,6 +255,7 @@ export class PlatformLeadsService {
     // contrasena) por el chat, reemplazando el mensaje generico de cierre. Si el
     // aprovisionamiento no se da (p. ej. correo ya existe), queda el mensaje
     // generico (una persona ayuda).
+    let extraMessages: string[] | undefined;
     if (opts.provision !== false && res.state.step === 'DONE' && !p.companyId) {
       const account = await this.provisionFromLead(p);
       if (account) {
@@ -262,6 +266,9 @@ export class PlatformLeadsService {
           email: account.email,
           password: account.password,
         });
+        // La contraseña, sola, como mensaje aparte: así el cliente la copia de un
+        // toque (mantener pulsado → Copiar) sin arrastrar el resto del texto.
+        extraMessages = [account.password];
       }
     }
 
@@ -307,6 +314,7 @@ export class PlatformLeadsService {
       reply: res.reply,
       terminal: res.terminal,
       status: updated.status,
+      extraMessages,
     };
   }
 

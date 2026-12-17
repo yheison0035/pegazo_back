@@ -101,6 +101,11 @@ export class PlatformLeadsWebhookController {
             `(lead ${res.leadId}, estado ${res.status}).`,
         );
       }
+      // Mensajes sueltos tras el principal (p. ej. la contraseña sola para
+      // copiarla de un toque). Best-effort: no rompe el flujo si alguno falla.
+      for (const extra of res.extraMessages || []) {
+        if (extra?.trim()) await this.wa.sendText(from, extra);
+      }
     }
 
     // Avisar al equipo cuando el lead se pone caliente o hay que crear vertical.

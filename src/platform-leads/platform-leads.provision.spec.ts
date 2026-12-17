@@ -89,6 +89,10 @@ describe('PlatformLeadsService · aprovisionamiento al terminar el registro', ()
     expect(out.reply?.text).toContain('/login');
     expect(out.reply?.text).toContain('nueva@example.com');
     expect(out.reply?.text).toContain(dto.password);
+
+    // Ademas, la contrasena viaja SOLA como mensaje extra para copiarla de un
+    // toque (el transporte la envia despues del mensaje principal).
+    expect(out.extraMessages).toEqual([dto.password]);
   });
 
   it('si no se aprovisiona (correo existe), deja el mensaje generico sin accesos', async () => {

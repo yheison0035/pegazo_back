@@ -91,7 +91,7 @@ export class SubscriptionInterceptor implements NestInterceptor {
               success: false,
               error: 'REGISTRATION_PENDING',
               message:
-                'Estamos adaptando Pegazo a tu negocio. Escríbenos para activarte o pedir unos días gratis de prueba.',
+                'Estamos adaptando Pegazo a tu negocio. Escríbenos para activar tu cuenta.',
             },
             402,
           );

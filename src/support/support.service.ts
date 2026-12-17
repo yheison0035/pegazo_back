@@ -53,7 +53,46 @@ export class SupportService {
         readByClient: true,
       },
     });
+    // Avisar al dueño de la plataforma (SUPER_PLATFORM_ADMIN) que un negocio
+    // escribió a soporte, para que se entere y entre a responder. Best-effort:
+    // nunca rompe el envío del mensaje del cliente si el push falla.
+    void this.notifyPlatformOfClientMessage(user.companyId, text, img).catch(
+      () => null,
+    );
     return { success: true, data: msg };
+  }
+
+  // Push al/los SUPER_PLATFORM_ADMIN con el nombre y tipo del negocio que
+  // escribió. El push llega aunque no estén en la pestaña de soporte (requiere
+  // que el admin tenga las notificaciones activadas en su dispositivo/PWA).
+  private async notifyPlatformOfClientMessage(
+    companyId: number,
+    text: string,
+    img: string | null,
+  ) {
+    const [company, admins] = await Promise.all([
+      this.prisma.company.findUnique({
+        where: { id: companyId },
+        select: { name: true, type: true },
+      }),
+      this.prisma.user.findMany({
+        where: { role: 'SUPER_PLATFORM_ADMIN' as any },
+        select: { id: true },
+      }),
+    ]);
+    if (!admins.length) return;
+    const name = company?.name || 'Un negocio';
+    const type = company?.type ? ` · ${company.type}` : '';
+    const preview = (text || (img ? '📷 Imagen' : '')).slice(0, 140);
+    await this.push.sendToUsers(
+      admins.map((a) => a.id),
+      {
+        title: `💬 Soporte · ${name}${type}`,
+        body: preview,
+        url: '/platform/support',
+        tag: `support-admin-${companyId}`,
+      },
+    );
   }
 
   // No leídas por el cliente (respuestas de soporte sin ver).

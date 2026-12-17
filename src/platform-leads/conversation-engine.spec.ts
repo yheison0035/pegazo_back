@@ -116,6 +116,38 @@ describe('conversation-engine · maquina de estados', () => {
     expect(r.text).toMatch(/cambiar.*contrase|cambiarla/i); // sugiere cambiarla
   });
 
+  it('cuenta ya creada: si vuelve a escribir, invita a dejar su duda (sin credenciales/pago)', () => {
+    const r = handleMessage(
+      { step: 'DONE', profile: { companyId: 123 } as any, escalated: false },
+      { text: 'hola, una pregunta' },
+    );
+    expect(r.reply.text).toMatch(/duda/i);
+    expect(r.reply.text).toMatch(/persona de nuestro equipo/i);
+    // Ya NO promete crear credenciales ni coordinar el pago.
+    expect(r.reply.text).not.toMatch(/credencial/i);
+    expect(r.reply.text).not.toMatch(/pago/i);
+  });
+
+  it('escalado SIN cuenta: avisa que una persona escribirá (sin hablar de credenciales/pago)', () => {
+    const r = handleMessage(
+      { step: 'HANDOFF', profile: {} as any, escalated: true },
+      { text: 'sigo esperando' },
+    );
+    expect(r.reply.text).toMatch(/persona de nuestro equipo/i);
+    expect(r.reply.text).not.toMatch(/credencial/i);
+    expect(r.reply.text).not.toMatch(/coordinen el pago/i);
+  });
+
+  it('accountReadyReply avisa que la contrasena va sola en el siguiente mensaje', () => {
+    const r = accountReadyReply({ fullName: 'Ana Perez' } as any, {
+      loginUrl: 'https://pegazo.co/login',
+      email: 'ana@example.com',
+      password: 'abc123XYZ',
+    });
+    expect(r.text).toMatch(/siguiente mensaje/i);
+    expect(r.text).toMatch(/copi/i);
+  });
+
   it('durante el registro, "humano" NO escala (no pierde los datos en curso)', () => {
     // Avanzamos hasta REG_ID y luego el cliente escribe "humano".
     let st = startConversation().state;

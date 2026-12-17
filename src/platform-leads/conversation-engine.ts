@@ -442,6 +442,8 @@ export function accountReadyReply(
       `🔗 Ingresa aquí: ${creds.loginUrl}\n` +
       `📧 Correo: ${creds.email}\n` +
       `🔑 Contraseña: ${creds.password}\n\n` +
+      `📋 *Te dejo la contraseña sola en el siguiente mensaje* para que la copies ` +
+      `de un toque (mantén pulsado el mensaje → Copiar).\n\n` +
       `👉 *Apenas ingreses, te recomendamos cambiar esta contraseña por una tuya* ` +
       `(desde tu perfil, en Ajustes).\n\n` +
       `Al entrar verás tu CRM completo. Para empezar a *registrar ventas y clientes*, ` +
@@ -772,19 +774,36 @@ export function handleMessage(
       return { reply: registrationDone(p), state, terminal: true };
     }
 
-    default:
+    default: {
       // Lead ya finalizado (DONE/HANDOFF) que vuelve a escribir: nunca respondemos
       // vacío (Meta no envía texto vacío → parecería que el bot está caído).
+      if (p.companyId) {
+        // La cuenta YA quedó creada (el propio bot la armó): no repetimos nada de
+        // "crear credenciales / coordinar pago". Solo invitamos a dejar su duda
+        // para que una persona del equipo responda.
+        return {
+          reply: {
+            text:
+              '¿Tienes alguna duda? 🙂 Escribe lo que necesites y una persona de ' +
+              'nuestro equipo te responderá por aquí mismo.',
+          },
+          state,
+          terminal: true,
+        };
+      }
+      // Lead escalado a una persona SIN cuenta creada (negocio atípico o pidió
+      // hablar con alguien): una persona lo atenderá.
       return {
         reply: {
           text:
-            'Ya le pasé tu información a una persona de nuestro equipo para que te escriba ' +
-            'por aquí mismo, cree tus credenciales y coordinen el pago. Si tienes una duda ' +
-            'puntual, déjamela y se la adelanto 🙌',
+            'Ya le pasé tu información a una persona de nuestro equipo para que te ' +
+            'escriba por aquí mismo. Si tienes una duda puntual, déjamela y se la ' +
+            'adelanto 🙌',
         },
         state,
         terminal: true,
       };
+    }
   }
 }
 
