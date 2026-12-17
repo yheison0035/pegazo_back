@@ -113,6 +113,7 @@ describe('conversation-engine · maquina de estados', () => {
     expect(r.text).toContain('ana@example.com');
     expect(r.text).toContain('abc123XYZ');
     expect(r.text).toMatch(/Ana/); // saluda por el nombre
+    expect(r.text).toMatch(/cambiar.*contrase|cambiarla/i); // sugiere cambiarla
   });
 
   it('durante el registro, "humano" NO escala (no pierde los datos en curso)', () => {

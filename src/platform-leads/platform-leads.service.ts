@@ -84,7 +84,11 @@ export class PlatformLeadsService {
         password,
         phone: profile.cellphone || undefined,
         type: setup.type,
-        plan: 'DESPEGUE',
+        // Mismo plan que el register web: hoy el UNICO plan disponible es ORBITA
+        // (los demas son "proximamente"), asi que todo registro nuevo —web o
+        // WhatsApp— nace en ORBITA. Si naciera en otro, al entrar veria "plan no
+        // disponible". Debe coincidir con AVAILABLE_PLANS del front (lib/plans.js).
+        plan: 'ORBITA',
         enabledModules: setup.modules,
         loyaltyEnabled: setup.config.loyaltyEnabled,
         requireCashOpen: setup.config.requireCashOpen,

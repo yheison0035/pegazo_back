@@ -67,7 +67,7 @@ describe('PlatformLeadsService · aprovisionamiento al terminar el registro', ()
       ownerName: 'Ana Perez',
       email: 'nueva@example.com',
       type: 'SERVICIOS',
-      plan: 'DESPEGUE',
+      plan: 'ORBITA',
     });
     expect(Array.isArray(dto.enabledModules)).toBe(true);
     expect(dto.enabledModules).toEqual(

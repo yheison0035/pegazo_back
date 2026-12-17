@@ -442,7 +442,8 @@ export function accountReadyReply(
       `🔗 Ingresa aquí: ${creds.loginUrl}\n` +
       `📧 Correo: ${creds.email}\n` +
       `🔑 Contraseña: ${creds.password}\n\n` +
-      `_Por seguridad, cámbiala cuando entres._\n\n` +
+      `👉 *Apenas ingreses, te recomendamos cambiar esta contraseña por una tuya* ` +
+      `(desde tu perfil, en Ajustes).\n\n` +
       `Al entrar verás tu CRM completo. Para empezar a *registrar ventas y clientes*, ` +
       `actívalo con el pago del primer mes: escríbenos por aquí y te pasamos los datos. 🚀`,
   };
