@@ -36,10 +36,13 @@ function blockDeadlineYmd(paidUntil: Date): string {
   return base.toISOString().slice(0, 10);
 }
 
-// Rutas que SIEMPRE deben funcionar aunque la empresa esté vencida (para no
+// Rutas que SIEMPRE deben funcionar aunque la empresa esté bloqueada (para no
 // dejar al usuario sin salida: login/refresh, cambio de contraseña, cerrar
-// notificaciones, etc.). Se comparan por "incluye".
-const ALLOW_PATHS = ['/auth/', '/notifications/'];
+// notificaciones y —clave— el CHAT DE SOPORTE, que es el canal por el que el
+// cliente pide su activación / datos de pago; si se bloqueara, no podría
+// escribirnos para activarse). Se comparan por "incluye". `/support` (sin barra
+// final) cubre `POST /support` y `POST /support/upload`.
+const ALLOW_PATHS = ['/auth/', '/notifications/', '/support'];
 
 @Injectable()
 export class SubscriptionInterceptor implements NestInterceptor {
