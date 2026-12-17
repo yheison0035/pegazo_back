@@ -84,6 +84,12 @@ describe('PlatformLeadsService · aprovisionamiento al terminar el registro', ()
     expect(out.terminal).toBe(true);
   });
 
+  it('cada inbound resetea remindedAt (vuelve elegible al re-enganche)', async () => {
+    const { svc, updateMock } = makeService();
+    await svc.handleInbound('3001112233', { text: '900123456' });
+    expect(updateMock.mock.calls[0][0].data.remindedAt).toBeNull();
+  });
+
   it('simulacion del panel (provision:false) NO crea cuentas reales', async () => {
     const { svc, registerBusiness } = makeService();
     await svc.simulate({ phone: '3001112233', text: '900123456' });

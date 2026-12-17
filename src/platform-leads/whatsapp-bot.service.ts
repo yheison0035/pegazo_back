@@ -23,10 +23,18 @@ export function buildWhatsappMessage(
   to: string,
   reply: BotReply,
 ): Record<string, unknown> {
-  const base = { messaging_product: 'whatsapp', recipient_type: 'individual', to };
+  const base = {
+    messaging_product: 'whatsapp',
+    recipient_type: 'individual',
+    to,
+  };
   const opts = reply.options || [];
   if (!opts.length) {
-    return { ...base, type: 'text', text: { preview_url: false, body: reply.text } };
+    return {
+      ...base,
+      type: 'text',
+      text: { preview_url: false, body: reply.text },
+    };
   }
   const asList = reply.optionsStyle === 'list' || opts.length > 3;
   if (!asList) {
@@ -59,7 +67,9 @@ export function buildWhatsappMessage(
             rows: opts.slice(0, 10).map((o) => ({
               id: o.id,
               title: o.label.slice(0, 24),
-              ...(o.label.length > 24 ? { description: o.label.slice(0, 72) } : {}),
+              ...(o.label.length > 24
+                ? { description: o.label.slice(0, 72) }
+                : {}),
             })),
           },
         ],
@@ -73,7 +83,9 @@ export class WhatsappBotService {
   private readonly logger = new Logger(WhatsappBotService.name);
 
   get configured(): boolean {
-    return !!(process.env.WHATSAPP_BOT_TOKEN && process.env.WHATSAPP_BOT_PHONE_ID);
+    return !!(
+      process.env.WHATSAPP_BOT_TOKEN && process.env.WHATSAPP_BOT_PHONE_ID
+    );
   }
   get verifyToken(): string {
     return process.env.WHATSAPP_BOT_VERIFY_TOKEN || '';
@@ -87,17 +99,35 @@ export class WhatsappBotService {
     return process.env.WHATSAPP_API_VERSION || 'v20.0';
   }
 
-  /** Valida la firma HMAC-SHA256 que Meta envía en X-Hub-Signature-256. Si no
-   * hay secreto configurado, no se valida (solo se registra). */
+  /** Valida la firma HMAC-SHA256 que Meta envía en X-Hub-Signature-256.
+   *
+   * Sin secreto configurado: en PRODUCCION se RECHAZA (fail-closed), porque un
+   * webhook publico sin firma lo puede invocar cualquiera. Fuera de produccion
+   * (o con WHATSAPP_BOT_ALLOW_UNSIGNED=1 como escape hatch temporal) se permite,
+   * para poder probar en local sin el secreto. */
   verifySignature(rawBody: Buffer | undefined, header?: string): boolean {
     const secret = process.env.WHATSAPP_BOT_APP_SECRET;
     if (!secret) {
-      this.logger.warn('WHATSAPP_BOT_APP_SECRET sin configurar: firma no validada');
-      return true;
+      const allowUnsigned =
+        process.env.NODE_ENV !== 'production' ||
+        ['1', 'true', 'yes'].includes(
+          String(process.env.WHATSAPP_BOT_ALLOW_UNSIGNED || '').toLowerCase(),
+        );
+      if (allowUnsigned) {
+        this.logger.warn(
+          'WHATSAPP_BOT_APP_SECRET sin configurar: firma NO validada (permitido fuera de produccion o por WHATSAPP_BOT_ALLOW_UNSIGNED).',
+        );
+        return true;
+      }
+      this.logger.error(
+        'WHATSAPP_BOT_APP_SECRET sin configurar en produccion: se RECHAZA el webhook. Configura el secreto o WHATSAPP_BOT_ALLOW_UNSIGNED=1 de forma temporal.',
+      );
+      return false;
     }
     if (!header || !rawBody) return false;
     const expected =
-      'sha256=' + crypto.createHmac('sha256', secret).update(rawBody).digest('hex');
+      'sha256=' +
+      crypto.createHmac('sha256', secret).update(rawBody).digest('hex');
     try {
       return crypto.timingSafeEqual(Buffer.from(header), Buffer.from(expected));
     } catch {
@@ -130,7 +160,9 @@ export class WhatsappBotService {
     const token = process.env.WHATSAPP_BOT_TOKEN;
     const phoneId = process.env.WHATSAPP_BOT_PHONE_ID;
     if (!token || !phoneId) {
-      this.logger.warn('[SIN WHATSAPP BOT] respuesta no enviada (faltan credenciales)');
+      this.logger.warn(
+        '[SIN WHATSAPP BOT] respuesta no enviada (faltan credenciales)',
+      );
       return false;
     }
     try {
@@ -147,7 +179,9 @@ export class WhatsappBotService {
       );
       if (!res.ok) {
         const txt = await res.text().catch(() => '');
-        this.logger.error(`Error WhatsApp bot ${res.status}: ${txt.slice(0, 300)}`);
+        this.logger.error(
+          `Error WhatsApp bot ${res.status}: ${txt.slice(0, 300)}`,
+        );
         return false;
       }
       return true;

@@ -258,6 +258,10 @@ export class PlatformLeadsService {
         vertical: p.vertical ?? lead.vertical,
         lastInboundAt: new Date(),
         lastOutboundAt: new Date(),
+        // El cliente volvio a escribir: vuelve a ser elegible para el re-enganche
+        // por inactividad en el proximo tramo de silencio (si no, solo dispararia
+        // una vez en la vida del lead).
+        remindedAt: null,
         messages: {
           create: [
             {

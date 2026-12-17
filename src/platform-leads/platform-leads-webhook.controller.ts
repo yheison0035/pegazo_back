@@ -90,7 +90,17 @@ export class PlatformLeadsWebhookController {
 
     // Responder al cliente solo si el bot generó respuesta (en modo humano no).
     if (res.reply) {
-      await this.wa.sendReply(from, res.reply);
+      const sent = await this.wa.sendReply(from, res.reply);
+      if (!sent) {
+        // El estado ya avanzó y la respuesta quedó guardada: si Meta la rechazó,
+        // el cliente no la recibió. Lo dejamos VISIBLE (no silencioso) para que el
+        // equipo pueda retomar desde el panel; el re-enganche por inactividad
+        // también lo recupera al no haber nuevo inbound.
+        this.logger.error(
+          `Respuesta del bot NO entregada a wa.me/${from.replace(/\D/g, '')} ` +
+            `(lead ${res.leadId}, estado ${res.status}).`,
+        );
+      }
     }
 
     // Avisar al equipo cuando el lead se pone caliente o hay que crear vertical.
@@ -118,7 +128,8 @@ export class PlatformLeadsWebhookController {
     const to = await this.leads.getNotifyNumber();
     if (!to) return;
     const labels: Record<string, string> = {
-      NUEVO_TIPO: '🆕 Negocio nuevo por crear (vertical) — con datos de registro',
+      NUEVO_TIPO:
+        '🆕 Negocio nuevo por crear (vertical) — con datos de registro',
       HUMANO: '🙋 Quiere hablar con una persona',
       CALIFICADO: '✅ Registro completo — crea credenciales y coordina el pago',
     };
