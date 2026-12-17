@@ -2,6 +2,7 @@ import { BusinessType } from '@prisma/client';
 import {
   BUSINESS_TYPE_LABELS,
   BUSINESS_TYPE_MODULES,
+  MODULE_DEPENDENCIES,
 } from './business-types.seed';
 
 // Consistencia entre el enum (tipos base), los módulos de la semilla y las
@@ -32,6 +33,18 @@ describe('Tipos de negocio: enum ↔ semilla', () => {
           modulo: k,
           ok: true,
         });
+    }
+  });
+
+  it('ningún tipo deja un módulo huérfano: cada hijo tiene presente a su padre (MODULE_DEPENDENCIES)', () => {
+    for (const [t, mods] of Object.entries(BUSINESS_TYPE_MODULES)) {
+      const faltantes: string[] = [];
+      for (const key of mods) {
+        for (const dep of MODULE_DEPENDENCIES[key] || []) {
+          if (!mods.includes(dep)) faltantes.push(`${key}→${dep}`);
+        }
+      }
+      expect({ tipo: t, faltantes }).toEqual({ tipo: t, faltantes: [] });
     }
   });
 

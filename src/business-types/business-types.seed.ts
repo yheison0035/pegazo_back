@@ -220,6 +220,30 @@ export const BUSINESS_TYPE_MODULES: Record<string, string[]> = {
   // por empresa (websiteEnabled + dominio), aparte del POS; no van en esta lista.
   CUADROS: [
     'locals', 'users', 'categories', 'providers', 'inventory', 'customers',
-    'sales', 'statistics', 'blog',
+    'sales', 'delivered_sales', 'statistics', 'blog',
   ],
+};
+
+// RELACIÓN ENTRE MÓDULOS (dependencias duras). Un módulo "hijo" es una
+// sub-función de su(s) "padre(s)" y no debe quedar solo. Espejo EXACTO de
+// MODULE_DEPENDENCIES del front (admin_europeatvstore/src/config/modules.js):
+// el menú se poda allí; aquí se valida que ningún tipo del seed quede mal
+// armado. Se deja fuera a propósito `delivered_sales` (historial de CUALQUIER
+// punto de cobro: también storage/parking, no solo sales).
+export const MODULE_DEPENDENCIES: Record<string, string[]> = {
+  brands: ['inventory'],
+  supplies: ['inventory'],
+  purchases: ['inventory', 'providers'],
+  'catalog-web': ['inventory'],
+  returns: ['sales'],
+  cartera: ['sales'],
+  layaway: ['sales', 'inventory'],
+  loyalty: ['customers'],
+  memberships: ['customers'],
+  appointments: ['services'],
+  clinical: ['appointments'],
+  kitchen: ['mesas'],
+  orders: ['website'],
+  'property-owners': ['properties'],
+  leads: ['properties'],
 };
