@@ -424,6 +424,30 @@ function profileFirstName(p: LeadProfile): string {
   return p.name || '';
 }
 
+/**
+ * Mensaje de ACCESOS cuando la cuenta se creó de verdad (igual que el register
+ * web: el cliente ya puede entrar). Lo usa el servicio tras aprovisionar, con la
+ * contraseña generada. Pura y exportada para poder probarla.
+ */
+export function accountReadyReply(
+  p: LeadProfile,
+  creds: { loginUrl: string; email: string; password: string },
+): BotReply {
+  const who = p.fullName ? p.fullName.split(/\s+/)[0] : profileFirstName(p);
+  return {
+    text:
+      `¡Listo${who ? `, ${who}` : ''}! 🎉 Tu cuenta en Pegazo ya está creada y tu ` +
+      `*CRM quedó armado a tu medida*.\n\n` +
+      `Estos son tus accesos:\n` +
+      `🔗 Ingresa aquí: ${creds.loginUrl}\n` +
+      `📧 Correo: ${creds.email}\n` +
+      `🔑 Contraseña: ${creds.password}\n\n` +
+      `_Por seguridad, cámbiala cuando entres._\n\n` +
+      `Al entrar verás tu CRM completo. Para empezar a *registrar ventas y clientes*, ` +
+      `actívalo con el pago del primer mes: escríbenos por aquí y te pasamos los datos. 🚀`,
+  };
+}
+
 /** Submenú de "Tengo una duda": NO escala; deja retomar o pedir una persona. */
 function helpMenu(): BotReply {
   return {

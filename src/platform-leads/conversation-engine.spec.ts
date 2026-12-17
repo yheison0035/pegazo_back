@@ -1,6 +1,7 @@
 import {
   startConversation,
   handleMessage,
+  accountReadyReply,
   ConversationState,
   UserInput,
 } from './conversation-engine';
@@ -100,6 +101,18 @@ describe('conversation-engine · maquina de estados', () => {
     const r = step(other.state, { text: 'zzz qqq plutonio' });
     expect(r.state.step).toBe('SUMMARY');
     expect(r.state.escalationReason).toMatch(/Crear vertical nuevo/i);
+  });
+
+  it('accountReadyReply entrega el link de acceso, correo y contrasena', () => {
+    const r = accountReadyReply({ fullName: 'Ana Perez' } as any, {
+      loginUrl: 'https://pegazo.co/login',
+      email: 'ana@example.com',
+      password: 'abc123XYZ',
+    });
+    expect(r.text).toContain('https://pegazo.co/login');
+    expect(r.text).toContain('ana@example.com');
+    expect(r.text).toContain('abc123XYZ');
+    expect(r.text).toMatch(/Ana/); // saluda por el nombre
   });
 
   it('durante el registro, "humano" NO escala (no pierde los datos en curso)', () => {

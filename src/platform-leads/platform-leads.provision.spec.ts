@@ -73,7 +73,7 @@ describe('PlatformLeadsService · aprovisionamiento al terminar el registro', ()
     expect(dto.enabledModules).toEqual(
       expect.arrayContaining(['services', 'appointments', 'customers']),
     );
-    // La contrasena es aleatoria y nunca vacia (no se envia por el chat).
+    // La contrasena es aleatoria y nunca vacia.
     expect(typeof dto.password).toBe('string');
     expect(dto.password.length).toBeGreaterThan(10);
 
@@ -82,6 +82,23 @@ describe('PlatformLeadsService · aprovisionamiento al terminar el registro', ()
     expect(savedProfile.companyId).toBe(999);
     expect(savedProfile.accountCreatedAt).toBeTruthy();
     expect(out.terminal).toBe(true);
+
+    // Igual que el register: entrega los accesos (link + correo + contrasena)
+    // por el mismo chat, con la MISMA contrasena con que se creo la cuenta.
+    expect(out.reply?.text).toMatch(/Ingresa aqui|Ingresa aquí/i);
+    expect(out.reply?.text).toContain('/login');
+    expect(out.reply?.text).toContain('nueva@example.com');
+    expect(out.reply?.text).toContain(dto.password);
+  });
+
+  it('si no se aprovisiona (correo existe), deja el mensaje generico sin accesos', async () => {
+    const registerBusiness = jest
+      .fn()
+      .mockRejectedValue(new Error('Ya existe una cuenta con ese correo.'));
+    const { svc } = makeService({ registerBusiness });
+    const out = await svc.handleInbound('3001112233', { text: '900123456' });
+    expect(out.reply?.text).not.toMatch(/Contrasena|Contraseña/i);
+    expect(out.reply?.text).not.toContain('/login');
   });
 
   it('cada inbound resetea remindedAt (vuelve elegible al re-enganche)', async () => {

@@ -12,6 +12,7 @@ import {
   ConversationState,
   UserInput,
   LeadProfile,
+  accountReadyReply,
 } from './conversation-engine';
 import { WhatsappBotService } from './whatsapp-bot.service';
 import { MailService } from '@/mail/mail.service';
@@ -48,17 +49,22 @@ export class PlatformLeadsService {
     private readonly auth: AuthService,
   ) {}
 
+  /** Base del CRM para armar los enlaces de acceso (igual que el reset de clave). */
+  private get frontendBase(): string {
+    return (process.env.FRONTEND_URL || 'https://pegazo.co').replace(/\/$/, '');
+  }
+
   /**
    * Crea la cuenta del cliente (empresa + admin) con el MISMO camino que el
    * register web (AuthService.registerBusiness → selfRegistered, sin pagar).
-   * El CRM se arma a su medida con el motor compartido. Devuelve el companyId o
-   * null si faltan datos o el correo ya existe (en ese caso lo toma una persona).
-   * NUNCA se envia la contrasena por el chat: es aleatoria; soporte entrega el
-   * acceso al activar (pago).
+   * El CRM se arma a su medida con el motor compartido. Igual que el register, al
+   * terminar se le ENTREGAN los accesos (link + correo + contrasena generada) por
+   * el mismo chat, para que pueda entrar ya. Devuelve esos accesos o null si
+   * faltan datos o el correo ya existe (en ese caso lo toma una persona).
    */
   private async provisionFromLead(
     profile: LeadProfile,
-  ): Promise<number | null> {
+  ): Promise<{ companyId: number; email: string; password: string } | null> {
     const email = (profile.companyEmail || '').trim().toLowerCase();
     const companyName = (profile.companyName || '').trim();
     const ownerName = (profile.fullName || profile.name || '').trim();
@@ -67,7 +73,7 @@ export class PlatformLeadsService {
     if (companyName.length < 2 || ownerName.length < 2) return null;
 
     const setup = recommendSetupFromProfile(profile);
-    // Contrasena aleatoria fuerte (el cliente define la suya al activarse).
+    // Contrasena aleatoria fuerte: el cliente entra con ella y la cambia dentro.
     const password = randomBytes(18).toString('base64url');
 
     try {
@@ -85,7 +91,9 @@ export class PlatformLeadsService {
         accountingEnabled: setup.config.accountingEnabled,
         websiteWanted: !!setup.config.websiteWanted,
       } as Parameters<AuthService['registerBusiness']>[0]);
-      return res?.data?.user?.company?.id ?? null;
+      const companyId = res?.data?.user?.company?.id;
+      if (!companyId) return null;
+      return { companyId, email, password };
     } catch {
       // Correo ya registrado u otro problema -> lo atiende una persona.
       return null;
@@ -236,11 +244,20 @@ export class PlatformLeadsService {
     // cliente igual que el register web (selfRegistered). El motor es puro, asi
     // que el aprovisionamiento vive aqui. Solo en el canal real (no en la
     // simulacion del panel) y una sola vez por lead (guarda companyId en profile).
+    // Igual que el register, al crearse se ENTREGAN los accesos (link + correo +
+    // contrasena) por el chat, reemplazando el mensaje generico de cierre. Si el
+    // aprovisionamiento no se da (p. ej. correo ya existe), queda el mensaje
+    // generico (una persona ayuda).
     if (opts.provision !== false && res.state.step === 'DONE' && !p.companyId) {
-      const companyId = await this.provisionFromLead(p);
-      if (companyId) {
-        p.companyId = companyId;
+      const account = await this.provisionFromLead(p);
+      if (account) {
+        p.companyId = account.companyId;
         p.accountCreatedAt = new Date().toISOString();
+        res.reply = accountReadyReply(p, {
+          loginUrl: `${this.frontendBase}/login`,
+          email: account.email,
+          password: account.password,
+        });
       }
     }
 
