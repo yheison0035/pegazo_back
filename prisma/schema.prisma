@@ -402,6 +402,12 @@ model Company {
   // Vacío = comportamiento por defecto (según su tipo de negocio/plan).
   enabledModules String[] @default([])
 
+  // Resultado del ASISTENTE DE ALTA ("arma tu CRM"): señales del registro que no
+  // son módulos ni flags (p. ej. { wantsWebsite, at }). La plataforma lo usa para
+  // saber qué quiere el cliente (p. ej. montarle la tienda online). null = alta
+  // sin asistente (registro clásico o empresa creada por la plataforma).
+  onboarding Json?
+
   // Empresa de PRUEBAS (sandbox interno). Las funciones que aún NO están al 100%
   // (p. ej. la DIAN: factura y nómina electrónica) SOLO se muestran/operan en
   // empresas marcadas así. Los negocios reales en producción no las ven hasta que

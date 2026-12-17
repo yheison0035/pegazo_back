@@ -1,4 +1,7 @@
 import {
+  ArrayMaxSize,
+  IsArray,
+  IsBoolean,
   IsEmail,
   IsIn,
   IsOptional,
@@ -47,4 +50,33 @@ export class RegisterBusinessDto {
   @IsOptional()
   @IsString()
   couponCode?: string;
+
+  // --- Resultado del ASISTENTE DE ALTA ("arma tu CRM") ---
+  // Set EXACTO de módulos que eligió el cliente en el asistente. Se SANEA en el
+  // servidor (solo claves conocidas + poda de huérfanos). Si llega vacío, la
+  // empresa usa los módulos de su tipo. Ver sanitize-modules.util.ts.
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  @ArrayMaxSize(60)
+  enabledModules?: string[];
+
+  // Flags de config derivados de las preguntas del asistente.
+  @IsOptional()
+  @IsBoolean()
+  loyaltyEnabled?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  requireCashOpen?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  accountingEnabled?: boolean;
+
+  // Señal "quiere tienda online" (no enciende websiteEnabled solo: eso requiere
+  // dominio; es un aviso para que la plataforma le monte la tienda).
+  @IsOptional()
+  @IsBoolean()
+  websiteWanted?: boolean;
 }

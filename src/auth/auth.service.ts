@@ -10,6 +10,7 @@ import { BusinessType, Role, Status } from '@prisma/client';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
 import { PrismaService } from '@/prisma.service';
+import { sanitizeEnabledModules } from '@/common/sanitize-modules.util';
 import { CreateUserDto } from '@/users/dto/create-user.dto';
 import { LoginDto } from './dto/login.dto';
 import { UsersService } from '@/users/users.service';
@@ -257,6 +258,24 @@ export class AuthService {
       dto.type ?? BusinessType.COMERCIO,
     );
 
+    // --- Resultado del ASISTENTE DE ALTA ("arma tu CRM") ---
+    // Módulos EXACTOS que eligió el cliente, saneados (solo claves conocidas +
+    // poda de huérfanos). Si queda vacío, la empresa usa los módulos de su tipo.
+    const enabledModules = sanitizeEnabledModules(dto.enabledModules);
+    // Flags de config (si el asistente los envía, mandan sobre los del tipo).
+    const onboardingFlags: Record<string, boolean> = {};
+    if (typeof dto.loyaltyEnabled === 'boolean')
+      onboardingFlags.loyaltyEnabled = dto.loyaltyEnabled;
+    if (typeof dto.requireCashOpen === 'boolean')
+      onboardingFlags.requireCashOpen = dto.requireCashOpen;
+    if (typeof dto.accountingEnabled === 'boolean')
+      onboardingFlags.accountingEnabled = dto.accountingEnabled;
+    // Guarda la señal de "quiere tienda online" + marca de tiempo del asistente.
+    const onboarding =
+      enabledModules.length || dto.websiteWanted != null
+        ? { wantsWebsite: !!dto.websiteWanted, at: new Date().toISOString() }
+        : undefined;
+
     const { company, admin } = await this.prisma.$transaction(async (tx) => {
       const company = await tx.company.create({
         data: {
@@ -272,6 +291,10 @@ export class AuthService {
           selfRegistered: true,
           startDate: new Date(),
           ...typeDefaults,
+          // El asistente manda sobre los defaults del tipo (va después del spread).
+          ...onboardingFlags,
+          enabledModules,
+          ...(onboarding ? { onboarding } : {}),
           couponCode: coupon ? coupon.code : null,
         },
       });
