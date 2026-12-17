@@ -44,6 +44,10 @@ export interface LeadProfile {
   birthDate?: string; // fecha de nacimiento
   companyName?: string; // nombre de la empresa
   nit?: string; // NIT
+  // Cuenta creada automaticamente al terminar el registro (selfRegistered, sin
+  // pagar aun). La escribe el servicio, no el motor. Evita recrearla.
+  companyId?: number;
+  accountCreatedAt?: string;
   // Pila de pasos visitados, para "menú anterior".
   history?: Step[];
 }
@@ -123,7 +127,11 @@ export const BUSINESS_OPTIONS: {
   { id: 'TECNOLOGIA', label: 'Tecnología / celulares', vertical: 'TECNOLOGIA' },
   { id: 'FERRETERIA', label: 'Ferretería', vertical: 'FERRETERIA' },
   { id: 'INMOBILIARIA', label: 'Inmobiliaria', vertical: 'INMOBILIARIA' },
-  { id: 'DISTRIBUCION', label: 'Distribución / mayorista', vertical: 'DISTRIBUCION' },
+  {
+    id: 'DISTRIBUCION',
+    label: 'Distribución / mayorista',
+    vertical: 'DISTRIBUCION',
+  },
   { id: 'OTRO', label: 'Mi negocio no está aquí', vertical: 'ATIPICO' },
 ];
 
@@ -170,21 +178,73 @@ const CURRENT_OPTIONS: ReplyOption[] = [
 export type FreeTextClassifier = (text: string) => string | null;
 
 const KEYWORDS: { id: string; words: string[] }[] = [
-  { id: 'ROPA_CALZADO', words: ['ropa', 'calzado', 'zapato', 'boutique', 'moda', 'tenis'] },
-  { id: 'TIENDA', words: ['tienda', 'minimercado', 'supermercado', 'granero', 'abarrotes', 'miscelanea'] },
-  { id: 'RESTAURANTE', words: ['restaurante', 'comida', 'asadero', 'pizzeria', 'cafeteria', 'bar', 'comidas'] },
-  { id: 'SERVICIOS', words: ['barberia', 'peluqueria', 'spa', 'salon', 'estetica', 'servicio', 'uñas', 'barber'] },
-  { id: 'TECNOLOGIA', words: ['celular', 'tecnologia', 'computador', 'electronica', 'accesorio'] },
-  { id: 'FERRETERIA', words: ['ferreteria', 'ferreteria', 'construccion', 'herramienta'] },
-  { id: 'INMOBILIARIA', words: ['inmobiliaria', 'inmueble', 'arriendo', 'finca raiz', 'propiedad', 'apartamento'] },
-  { id: 'DISTRIBUCION', words: ['distribucion', 'mayorista', 'distribuidora', 'distribuyo'] },
+  {
+    id: 'ROPA_CALZADO',
+    words: ['ropa', 'calzado', 'zapato', 'boutique', 'moda', 'tenis'],
+  },
+  {
+    id: 'TIENDA',
+    words: [
+      'tienda',
+      'minimercado',
+      'supermercado',
+      'granero',
+      'abarrotes',
+      'miscelanea',
+    ],
+  },
+  {
+    id: 'RESTAURANTE',
+    words: [
+      'restaurante',
+      'comida',
+      'asadero',
+      'pizzeria',
+      'cafeteria',
+      'bar',
+      'comidas',
+    ],
+  },
+  {
+    id: 'SERVICIOS',
+    words: [
+      'barberia',
+      'peluqueria',
+      'spa',
+      'salon',
+      'estetica',
+      'servicio',
+      'uñas',
+      'barber',
+    ],
+  },
+  {
+    id: 'TECNOLOGIA',
+    words: ['celular', 'tecnologia', 'computador', 'electronica', 'accesorio'],
+  },
+  {
+    id: 'FERRETERIA',
+    words: ['ferreteria', 'ferreteria', 'construccion', 'herramienta'],
+  },
+  {
+    id: 'INMOBILIARIA',
+    words: [
+      'inmobiliaria',
+      'inmueble',
+      'arriendo',
+      'finca raiz',
+      'propiedad',
+      'apartamento',
+    ],
+  },
+  {
+    id: 'DISTRIBUCION',
+    words: ['distribucion', 'mayorista', 'distribuidora', 'distribuyo'],
+  },
 ];
 
 export const heuristicClassifier: FreeTextClassifier = (text) => {
-  const t = (text || '')
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '');
+  const t = (text || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
   for (const k of KEYWORDS) {
     if (k.words.some((w) => t.includes(w))) return k.id;
   }
@@ -204,7 +264,8 @@ export function recommendModules(p: LeadProfile): string[] {
     ];
   }
   const mods: string[] = ['Ventas rápidas (POS)'];
-  const hasProducts = p.sells === 'PRODUCTOS' || p.sells === 'AMBOS' || !p.sells;
+  const hasProducts =
+    p.sells === 'PRODUCTOS' || p.sells === 'AMBOS' || !p.sells;
   const hasServices = p.sells === 'SERVICIOS' || p.sells === 'AMBOS';
   if (hasProducts) mods.push('Inventario');
   if (hasServices) mods.push('Agenda de citas');
@@ -290,7 +351,8 @@ function question(step: Step, profile: LeadProfile): BotReply {
       return { text: '¡Genial! ¿*Cómo te llamas*?' };
     case 'ASK_CITY':
       return {
-        text: (profile.name ? `Mucho gusto, ${profile.name}. ` : '') +
+        text:
+          (profile.name ? `Mucho gusto, ${profile.name}. ` : '') +
           '¿*En qué ciudad* está tu negocio?',
       };
     default:
@@ -327,9 +389,10 @@ function closing(profile: LeadProfile): BotReply {
 function registrationIntro(): BotReply {
   return {
     text:
-      '¡Perfecto! 🙌 Sí señor, le crearemos sus credenciales para que pueda acceder y, por ' +
-      'este mismo chat, iremos ajustando Pegazo a su necesidad.\n\n' +
-      'ℹ️ *Facturación electrónica y nómina electrónica*: se habilitan a partir de *febrero*.\n\n' +
+      '¡Perfecto! 🙌 Con estos datos te dejamos tu CRM armado a tu medida y, por ' +
+      'este mismo chat, lo seguimos ajustando a tu necesidad.\n\n' +
+      'ℹ️ *Facturación electrónica y nómina electrónica*: se habilitan en cuanto estén ' +
+      'disponibles para tu cuenta.\n\n' +
       'Para crear tus accesos, por favor compárteme estos datos (puedes enviarlos uno por uno):\n\n' +
       '1️⃣ Tu *nombre completo*:',
   };
@@ -352,8 +415,8 @@ function registrationDone(p: LeadProfile): BotReply {
   return {
     text:
       `¡Gracias${who ? `, ${who}` : ''}! 🙌 Recibí tus datos:\n\n${rows}\n\n` +
-      `Ahora una persona de nuestro equipo te escribe por aquí mismo para *crear tus ` +
-      `credenciales* y coordinar el pago del primer mes. ¡En un momentito te dejamos andando! 🚀`,
+      `Ya estamos dejando tu *CRM armado a tu medida*. Para *activarlo* y entregarte tus ` +
+      `accesos coordinamos por aquí el pago del primer mes. ¡En un momentito te dejamos andando! 🚀`,
   };
 }
 
@@ -448,7 +511,11 @@ export function handleMessage(
   // Repite el mensaje del paso actual con una pista, SIN avanzar (estilo tabot).
   const reask = (hint: string): EngineResult => {
     const q = replyFor(state.step);
-    return { reply: { ...q, text: `${hint}\n\n${q.text}` }, state, terminal: false };
+    return {
+      reply: { ...q, text: `${hint}\n\n${q.text}` },
+      state,
+      terminal: false,
+    };
   };
 
   // Reinicia al menú principal (empieza la conversación de nuevo).
@@ -473,18 +540,18 @@ export function handleMessage(
 
   // Sin nada utilizable (ni opción ni texto): repetimos la pregunta.
   if (!isTerminalStep && !pick && !text) {
-    return reask('No me llegó ningún dato 🙏. ¿Me lo escribes o eliges una opción?');
+    return reask(
+      'No me llegó ningún dato 🙏. ¿Me lo escribes o eliges una opción?',
+    );
   }
 
   // Navegación global (estilo tabot): "menú principal" y "menú anterior".
-  const norm = text
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
-    .trim();
+  const norm = text.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim();
   const wantsMainMenu =
     pick === 'MENU_PRINCIPAL' ||
-    /^(menu|menu principal|principal|inicio|volver al inicio|empezar de nuevo)$/.test(norm);
+    /^(menu|menu principal|principal|inicio|volver al inicio|empezar de nuevo)$/.test(
+      norm,
+    );
   const wantsBack =
     pick === 'MENU_ANTERIOR' ||
     /^(anterior|menu anterior|atras|volver|regresar|retroceder)$/.test(norm);
@@ -525,9 +592,7 @@ export function handleMessage(
 
   switch (state.step) {
     case 'ASK_BUSINESS': {
-      const chosen = pick
-        ? BUSINESS_OPTIONS.find((b) => b.id === pick)
-        : null;
+      const chosen = pick ? BUSINESS_OPTIONS.find((b) => b.id === pick) : null;
       if (chosen) {
         p.businessTypeLabel = chosen.label;
         p.vertical = chosen.vertical;
@@ -561,8 +626,7 @@ export function handleMessage(
       // capturar sus datos. Queda marcado como NUEVO_TIPO.
       p.vertical = 'ATIPICO';
       state.escalated = true;
-      state.escalationReason =
-        `Crear vertical nuevo para: "${p.businessTypeLabel}"`;
+      state.escalationReason = `Crear vertical nuevo para: "${p.businessTypeLabel}"`;
       return advance('SUMMARY');
     }
 
@@ -571,7 +635,9 @@ export function handleMessage(
       return advance(nextStepAfter('ASK_SELLS', p));
 
     case 'ASK_LOCALS':
-      p.locals = (pick as Locals) || (/(varia|varios|dos|tres|sucursal)/i.test(text) ? 'VARIAS' : 'UNA');
+      p.locals =
+        (pick as Locals) ||
+        (/(varia|varios|dos|tres|sucursal)/i.test(text) ? 'VARIAS' : 'UNA');
       return advance(nextStepAfter('ASK_LOCALS', p));
 
     case 'ASK_PAIN':
@@ -616,7 +682,9 @@ export function handleMessage(
     case 'REG_FULLNAME': {
       const v = cleanFullName(text);
       if (!v)
-        return reask('Necesito tu *nombre completo* (nombres y apellidos), en texto 🙏.');
+        return reask(
+          'Necesito tu *nombre completo* (nombres y apellidos), en texto 🙏.',
+        );
       p.fullName = v;
       return advance('REG_ID');
     }
@@ -644,7 +712,9 @@ export function handleMessage(
     case 'REG_EMAIL': {
       const v = cleanEmail(text);
       if (!v)
-        return reask('Ese *correo* no parece válido. Escríbelo completo (ej: nombre@empresa.com).');
+        return reask(
+          'Ese *correo* no parece válido. Escríbelo completo (ej: nombre@empresa.com).',
+        );
       p.companyEmail = v;
       return advance('REG_BIRTH');
     }
@@ -652,15 +722,16 @@ export function handleMessage(
     case 'REG_BIRTH': {
       const v = cleanBirthDate(text);
       if (!v)
-        return reask('La *fecha de nacimiento* va en formato día/mes/año (ej: 12/05/1990).');
+        return reask(
+          'La *fecha de nacimiento* va en formato día/mes/año (ej: 12/05/1990).',
+        );
       p.birthDate = v;
       return advance('REG_COMPANY');
     }
 
     case 'REG_COMPANY': {
       const v = text.trim();
-      if (v.length < 2)
-        return reask('Escríbeme el *nombre de la empresa* 🙏.');
+      if (v.length < 2) return reask('Escríbeme el *nombre de la empresa* 🙏.');
       p.companyName = v;
       return advance('REG_NIT');
     }
@@ -668,7 +739,9 @@ export function handleMessage(
     case 'REG_NIT': {
       const v = cleanNit(text);
       if (!v)
-        return reask('El *NIT* debe ser solo números, sin puntos (ej: 901234567 o 901234567-1).');
+        return reask(
+          'El *NIT* debe ser solo números, sin puntos (ej: 901234567 o 901234567-1).',
+        );
       p.nit = v;
       state.step = 'DONE';
       return { reply: registrationDone(p), state, terminal: true };

@@ -15,12 +15,18 @@ import {
 } from './conversation-engine';
 import { WhatsappBotService } from './whatsapp-bot.service';
 import { MailService } from '@/mail/mail.service';
+import { AuthService } from '@/auth/auth.service';
+import { recommendSetupFromProfile } from './onboarding-recommend';
+import { randomBytes } from 'crypto';
 
 // El bot deja de responder (modo humano) SOLO cuando la conversación llegó a
 // 'HANDOFF' (pidió una persona o alguien del equipo tomó el chat) o el negocio
 // se cerró (GANADO/PERDIDO). En el resto de pasos (incl. NUEVO_TIPO atípico y el
 // submenú de dudas) el bot sigue guiando, para no dejar al cliente sin respuesta.
-function botSilent(lead: { step: string; status: PlatformLeadStatus }): boolean {
+function botSilent(lead: {
+  step: string;
+  status: PlatformLeadStatus;
+}): boolean {
   return (
     lead.step === 'HANDOFF' ||
     lead.status === 'GANADO' ||
@@ -39,7 +45,52 @@ export class PlatformLeadsService {
     private readonly prisma: PrismaService,
     private readonly wa: WhatsappBotService,
     private readonly mail: MailService,
+    private readonly auth: AuthService,
   ) {}
+
+  /**
+   * Crea la cuenta del cliente (empresa + admin) con el MISMO camino que el
+   * register web (AuthService.registerBusiness → selfRegistered, sin pagar).
+   * El CRM se arma a su medida con el motor compartido. Devuelve el companyId o
+   * null si faltan datos o el correo ya existe (en ese caso lo toma una persona).
+   * NUNCA se envia la contrasena por el chat: es aleatoria; soporte entrega el
+   * acceso al activar (pago).
+   */
+  private async provisionFromLead(
+    profile: LeadProfile,
+  ): Promise<number | null> {
+    const email = (profile.companyEmail || '').trim().toLowerCase();
+    const companyName = (profile.companyName || '').trim();
+    const ownerName = (profile.fullName || profile.name || '').trim();
+    // Datos minimos para crear la cuenta; si faltan, lo deja para una persona.
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return null;
+    if (companyName.length < 2 || ownerName.length < 2) return null;
+
+    const setup = recommendSetupFromProfile(profile);
+    // Contrasena aleatoria fuerte (el cliente define la suya al activarse).
+    const password = randomBytes(18).toString('base64url');
+
+    try {
+      const res = await this.auth.registerBusiness({
+        companyName,
+        ownerName,
+        email,
+        password,
+        phone: profile.cellphone || undefined,
+        type: setup.type,
+        plan: 'DESPEGUE',
+        enabledModules: setup.modules,
+        loyaltyEnabled: setup.config.loyaltyEnabled,
+        requireCashOpen: setup.config.requireCashOpen,
+        accountingEnabled: setup.config.accountingEnabled,
+        websiteWanted: !!setup.config.websiteWanted,
+      } as Parameters<AuthService['registerBusiness']>[0]);
+      return res?.data?.user?.company?.id ?? null;
+    } catch {
+      // Correo ya registrado u otro problema -> lo atiende una persona.
+      return null;
+    }
+  }
 
   /** Correo del equipo que recibe el aviso de prospectos nuevos. */
   private get alertEmail(): string {
@@ -86,6 +137,7 @@ export class PlatformLeadsService {
     phoneRaw: string,
     input: UserInput,
     providerMessageId?: string,
+    opts: { provision?: boolean } = {},
   ): Promise<{
     leadId: number;
     reply: BotReply | null;
@@ -95,7 +147,9 @@ export class PlatformLeadsService {
     const phone = this.normPhone(phoneRaw);
     if (!phone) throw new BadRequestException('Teléfono inválido');
 
-    const lead = await this.prisma.platformLead.findUnique({ where: { phone } });
+    const lead = await this.prisma.platformLead.findUnique({
+      where: { phone },
+    });
 
     // Una persona ya tomó la conversación (o se cerró) → el bot no responde;
     // solo guarda el mensaje entrante para que se vea en el panel en vivo.
@@ -117,7 +171,12 @@ export class PlatformLeadsService {
           },
         },
       });
-      return { leadId: lead.id, reply: null, terminal: false, status: lead.status };
+      return {
+        leadId: lead.id,
+        reply: null,
+        terminal: false,
+        status: lead.status,
+      };
     }
 
     // Primer contacto → crear el lead y saludar (el texto inicial no importa).
@@ -173,6 +232,18 @@ export class PlatformLeadsService {
     const status = this.statusFrom(res.state, res.terminal, lead.status);
     const p = res.state.profile;
 
+    // UNIFICACION DE BOTS: al terminar el registro (DONE) creamos la cuenta del
+    // cliente igual que el register web (selfRegistered). El motor es puro, asi
+    // que el aprovisionamiento vive aqui. Solo en el canal real (no en la
+    // simulacion del panel) y una sola vez por lead (guarda companyId en profile).
+    if (opts.provision !== false && res.state.step === 'DONE' && !p.companyId) {
+      const companyId = await this.provisionFromLead(p);
+      if (companyId) {
+        p.companyId = companyId;
+        p.accountCreatedAt = new Date().toISOString();
+      }
+    }
+
     const updated = await this.prisma.platformLead.update({
       where: { id: lead.id },
       data: {
@@ -191,7 +262,9 @@ export class PlatformLeadsService {
           create: [
             {
               direction: 'IN',
-              text: input.optionId ? `(elige) ${input.optionId}` : input.text || '',
+              text: input.optionId
+                ? `(elige) ${input.optionId}`
+                : input.text || '',
               providerMessageId: providerMessageId || null,
             },
             {
@@ -226,7 +299,9 @@ export class PlatformLeadsService {
   async getNotifyNumber(): Promise<string | null> {
     const env = (process.env.WHATSAPP_BOT_NOTIFY_TO || '').replace(/\D/g, '');
     if (env) return env;
-    const s = await this.prisma.platformSettings.findUnique({ where: { id: 1 } });
+    const s = await this.prisma.platformSettings.findUnique({
+      where: { id: 1 },
+    });
     return s?.landingPhone?.replace(/\D/g, '') || null;
   }
 
@@ -291,7 +366,10 @@ export class PlatformLeadsService {
     const data: Prisma.PlatformLeadUpdateInput = {};
     if (dto.status) data.status = dto.status as PlatformLeadStatus;
     if (dto.notes !== undefined) data.notes = dto.notes;
-    const updated = await this.prisma.platformLead.update({ where: { id }, data });
+    const updated = await this.prisma.platformLead.update({
+      where: { id },
+      data,
+    });
     return { success: true, data: updated };
   }
 
@@ -365,10 +443,14 @@ export class PlatformLeadsService {
     if (dto.reset) {
       await this.prisma.platformLead.deleteMany({ where: { phone } });
     }
-    const out = await this.handleInbound(phone, {
-      optionId: dto.optionId,
-      text: dto.text,
-    });
+    // La simulacion del panel prueba la conversacion end-to-end SIN crear
+    // cuentas reales (provision: false): solo el webhook real aprovisiona.
+    const out = await this.handleInbound(
+      phone,
+      { optionId: dto.optionId, text: dto.text },
+      undefined,
+      { provision: false },
+    );
     return { success: true, data: out };
   }
 }

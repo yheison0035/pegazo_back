@@ -37,6 +37,6 @@ import { CouponsModule } from '@/coupons/coupons.module';
   ],
   controllers: [AuthController],
   providers: [AuthService, JwtStrategy, MailService, WhatsappService],
-  exports: [JwtModule, PassportModule],
+  exports: [JwtModule, PassportModule, AuthService],
 })
 export class AuthModule {}
