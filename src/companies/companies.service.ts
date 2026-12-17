@@ -9,6 +9,7 @@ import {
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { randomBytes } from 'crypto';
 import { applyLoyaltyVisit } from '@/common/loyalty.util';
+import { sanitizeEnabledModules } from '@/common/sanitize-modules.util';
 import * as bcrypt from 'bcrypt';
 import { PrismaService } from '@/prisma.service';
 import { MailService } from '@/mail/mail.service';
@@ -1512,6 +1513,8 @@ export class CompaniesService {
         discountedPrice: true,
         discountUntil: true,
         enabledModules: true,
+        // Resultado del asistente de alta "arma tu CRM" (JSON: wantsWebsite, at).
+        onboarding: true,
         bankNotifyEnabled: true,
         electronicInvoicingEnabled: true,
         isTestCompany: true,
@@ -2306,11 +2309,12 @@ export class CompaniesService {
         ...(dto.publicPageEnabled !== undefined && {
           publicPageEnabled: dto.publicPageEnabled,
         }),
-        // Control manual de módulos + precio/descuento (superplatform).
+        // Control manual de módulos + precio/descuento (superplatform). Se SANEA
+        // igual que en el alta (solo claves conocidas + poda de huérfanos), para
+        // que la edición de plataforma no deje un set incoherente. [] = volver a
+        // automático por vertical.
         ...(dto.enabledModules !== undefined && {
-          enabledModules: Array.isArray(dto.enabledModules)
-            ? dto.enabledModules
-            : [],
+          enabledModules: sanitizeEnabledModules(dto.enabledModules),
         }),
         ...(dto.monthlyPrice !== undefined && {
           monthlyPrice:
