@@ -908,6 +908,15 @@ model Local {
   // una impresora distinta; la factura impresa se ajusta a este ancho (1:1, sin
   // escalar) para que salga nítida en cualquier impresora.
   posPaperWidth Int     @default(80)
+
+  // Recordatorios/confirmaciones automáticos de ESTA sede, por canal y por
+  // dominio. Null/clave ausente = valor por defecto (citas: activo; fiado: hereda
+  // el interruptor de la empresa). Forma:
+  //   { "appointments": { "waReminder": bool, "waConfirm": bool, "emailReminder": bool },
+  //     "credits":      { "emailReminder": bool } }
+  // Cada sede es independiente: cambiar la de una no afecta a otra.
+  notifyConfig  Json?
+
   status        Status  @default(ACTIVO)
 
   managerId Int?
@@ -2186,6 +2195,16 @@ model Appointment {
 
   // Ya se le envió al barbero el recordatorio push previo a la cita.
   reminderSent Boolean @default(false)
+
+  // WhatsApp al CLIENTE (desde el número central de Pegazo, igual que los
+  // pedidos): recordatorio 24h antes y confirmación 1h antes. Cada columna marca
+  // la fecha de envío para no repetir (dedup del cron de 5 min). Null = no enviado.
+  waReminderSentAt DateTime?
+  waConfirmSentAt  DateTime?
+
+  // Token secreto del enlace de confirmación que el cliente abre desde WhatsApp
+  // (botón URL de la plantilla). Único; público solo a través del token.
+  confirmToken String? @unique
 
   serviceId Int
   service   Service @relation(fields: [serviceId], references: [id])

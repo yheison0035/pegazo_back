@@ -50,6 +50,21 @@ export class AppointmentsController {
     return this.service.publicBook(slug, dto);
   }
 
+  // Resumen de la cita para la página de confirmación (el cliente abre el enlace
+  // del WhatsApp). Público y autorizado solo por el token.
+  @Public()
+  @Get('confirm/by-token')
+  getAppointmentByToken(@Query('t') token: string) {
+    return this.service.getAppointmentSummaryByToken(token);
+  }
+
+  // El cliente confirma su cita desde el enlace del WhatsApp. Público e idempotente.
+  @Public()
+  @Post('confirm/by-token')
+  confirmAppointmentByToken(@Body('token') token: string) {
+    return this.service.confirmAppointmentByToken(token);
+  }
+
   // Agenda de hoy + mañana (modal de inicio y recordatorios). Debe declararse
   // antes de :id para que "agenda" no se interprete como un id.
   @Get('agenda')
@@ -116,6 +131,18 @@ export class AppointmentsController {
   @Patch(':id/confirm')
   confirm(@Param('id', ParseIntPipe) id: number, @Req() req) {
     return this.service.confirmAppointment(id, req.user);
+  }
+
+  // Envío MANUAL por WhatsApp al cliente (desde el número central de Pegazo):
+  // recordatorio o confirmación de ESTA cita. Body: { kind: 'reminder'|'confirm' }.
+  @Roles('SUPER_ADMIN', 'ADMIN', 'RECEPCIONISTA', 'COORDINADOR')
+  @Post(':id/send-whatsapp')
+  sendWhatsapp(
+    @Param('id', ParseIntPipe) id: number,
+    @Body('kind') kind: 'reminder' | 'confirm',
+    @Req() req,
+  ) {
+    return this.service.sendAppointmentWhatsappNow(id, kind, req.user);
   }
 
   // Cambio rápido de estado (confirmar, cancelar, no asistió…) desde el

@@ -9,6 +9,7 @@ import { PrismaService } from '@/prisma.service';
 import { MailService } from '@/mail/mail.service';
 import { summarizeCredit } from './credit-plan.util';
 import { assertLocalAccess } from '@/common/access-locals.util';
+import { resolveLocalNotify } from '@/common/notify-config.util';
 
 const DAY = 86400000;
 // No volver a recordar la misma venta en menos de estos días (evita spam diario;
@@ -151,8 +152,11 @@ export class CreditRemindersService {
   @Cron('0 13 * * *')
   async runDaily() {
     try {
+      // Se recorren TODAS las empresas (no solo las que tienen el interruptor
+      // global activo): el envío se decide ahora POR LOCAL. El interruptor de la
+      // empresa es solo el valor por defecto de cada sede; una sede puede encender
+      // o apagar sus recordatorios de fiado por su cuenta.
       const companies: any[] = await this.prisma.company.findMany({
-        where: { creditRemindersEnabled: true },
         omit: { mailPassword: false },
       });
       if (!companies.length) return;
@@ -165,7 +169,7 @@ export class CreditRemindersService {
         );
         const windowMs = daysBefore * DAY;
 
-        let sales: SaleForReminder[] = [];
+        let sales: (SaleForReminder & { local?: { notifyConfig?: any } })[] = [];
         try {
           sales = (await this.prisma.sale.findMany({
             where: {
@@ -173,7 +177,10 @@ export class CreditRemindersService {
               local: { is: { companyId: company.id } },
               customer: { is: { email: { not: null } } },
             },
-            include: this.saleInclude(),
+            include: {
+              ...this.saleInclude(),
+              local: { select: { notifyConfig: true } },
+            },
           })) as any;
         } catch {
           continue;
@@ -182,6 +189,13 @@ export class CreditRemindersService {
         for (const sale of sales) {
           const email = sale.customer?.email?.trim();
           if (!email) continue;
+
+          // Interruptor de ESTA sede para los recordatorios de fiado por correo
+          // (por defecto hereda el de la empresa).
+          const notify = resolveLocalNotify(sale.local?.notifyConfig, {
+            creditRemindersEnabled: company.creditRemindersEnabled,
+          });
+          if (!notify.credits.emailReminder) continue;
 
           const ref = this.computeRef(sale, now);
           if (!ref) continue;

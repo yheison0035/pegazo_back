@@ -18,6 +18,10 @@ import { UpdateCompanyDto } from './dto/update-company.dto';
 import { BUSINESS_TYPE_LABELS } from '@/business-types/business-types.seed';
 import { getAccessibleLocalIds } from '@/common/access-locals.util';
 import {
+  resolveLocalNotify,
+  mergeLocalNotify,
+} from '@/common/notify-config.util';
+import {
   anchorToBillingDay,
   effectiveNextPayment,
   daysUntilColombia,
@@ -1128,6 +1132,114 @@ export class CompaniesService {
   // Apariencia POR LOCAL: si se resuelve una sede (el admin la suya; el dueño la
   // que elija), se guarda en ESE local y no afecta a los demás. Sin sede (dueño
   // en "General") se guarda en la empresa, que es el valor por defecto.
+  // ───────── Notificaciones (recordatorios/confirmaciones) POR LOCAL ─────────
+  // Recordatorios: para TODOS los negocios (citas por correo/WhatsApp, fiado por
+  // correo). Confirmaciones: SOLO citas (WhatsApp 1h antes, con enlace).
+  // Cada sede es independiente. El dueño configura la sede que elija (localId);
+  // un administrador de sede, solo la suya.
+  private notifyAccessibleLocals(
+    accessible: number[] | null,
+    locals: { id: number; name: string }[],
+  ) {
+    if (accessible === null) return locals;
+    return locals.filter((l) => accessible.includes(l.id));
+  }
+
+  async getNotifySettings(user: any, localId?: any) {
+    const company = await this.prisma.company.findUnique({
+      where: { id: user.companyId },
+      select: { creditRemindersEnabled: true, type: true },
+    });
+    const allLocals = await this.prisma.local.findMany({
+      where: { companyId: user.companyId, status: { not: 'ELIMINADO' as any } },
+      select: { id: true, name: true, notifyConfig: true },
+      orderBy: { id: 'asc' },
+    });
+    const accessible = await getAccessibleLocalIds(this.prisma, user);
+    const visible = this.notifyAccessibleLocals(
+      accessible,
+      allLocals.map((l) => ({ id: l.id, name: l.name })),
+    );
+
+    // Sede objetivo: el administrador → la suya; el dueño → la elegida o la 1ª.
+    let targetId: number | null = null;
+    if (accessible === null) {
+      targetId =
+        localId && /^\d+$/.test(String(localId))
+          ? Number(localId)
+          : (visible[0]?.id ?? null);
+    } else {
+      const reqId =
+        localId && /^\d+$/.test(String(localId)) ? Number(localId) : null;
+      targetId =
+        reqId && accessible.includes(reqId) ? reqId : (visible[0]?.id ?? null);
+    }
+
+    const target = allLocals.find((l) => l.id === targetId) || null;
+    const config = resolveLocalNotify(target?.notifyConfig, {
+      creditRemindersEnabled: company?.creditRemindersEnabled,
+    });
+    return {
+      success: true,
+      data: {
+        localId: targetId,
+        locals: visible,
+        config,
+        businessType: company?.type || null,
+      },
+    };
+  }
+
+  async updateNotifySettings(user: any, localId: any, patch: any) {
+    const accessible = await getAccessibleLocalIds(this.prisma, user);
+    let targetId: number | null;
+    if (accessible === null) {
+      targetId =
+        localId && /^\d+$/.test(String(localId)) ? Number(localId) : null;
+      if (targetId == null) {
+        const first = await this.prisma.local.findFirst({
+          where: { companyId: user.companyId },
+          orderBy: { id: 'asc' },
+          select: { id: true },
+        });
+        targetId = first?.id ?? null;
+      }
+    } else {
+      const reqId =
+        localId && /^\d+$/.test(String(localId)) ? Number(localId) : null;
+      targetId =
+        reqId && accessible.includes(reqId) ? reqId : (accessible[0] ?? null);
+    }
+    if (targetId == null) {
+      throw new BadRequestException('No hay una sede para configurar.');
+    }
+
+    const local = await this.prisma.local.findFirst({
+      where: { id: targetId, companyId: user.companyId },
+      select: { notifyConfig: true },
+    });
+    if (!local) throw new NotFoundException('Sede no encontrada.');
+
+    const merged = mergeLocalNotify(local.notifyConfig, patch);
+    await this.prisma.local.update({
+      where: { id: targetId },
+      data: { notifyConfig: merged as any },
+    });
+    const company = await this.prisma.company.findUnique({
+      where: { id: user.companyId },
+      select: { creditRemindersEnabled: true },
+    });
+    return {
+      success: true,
+      data: {
+        localId: targetId,
+        config: resolveLocalNotify(merged, {
+          creditRemindersEnabled: company?.creditRemindersEnabled,
+        }),
+      },
+    };
+  }
+
   async updateCrmTheme(user: any, theme: string, localId?: any) {
     const allowed = [
       'orange',

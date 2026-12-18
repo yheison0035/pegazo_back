@@ -3,6 +3,7 @@ import {
   BadRequestException,
   NotFoundException,
   Logger,
+  Optional,
 } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { AppointmentStatus } from '@prisma/client';
@@ -23,6 +24,9 @@ import { PushService } from '@/push/push.service';
 import { NotificationsService } from '@/notifications/notifications.service';
 import { MailService } from '@/mail/mail.service';
 import { RealtimeService } from '@/realtime/realtime.service';
+import { WhatsappService } from '@/mail/whatsapp.service';
+import { resolveLocalNotify } from '@/common/notify-config.util';
+import { randomBytes } from 'crypto';
 
 // Colombia es UTC-5 fijo (sin horario de verano).
 const COLOMBIA_OFFSET_MIN = 300;
@@ -45,6 +49,7 @@ export class AppointmentsService {
     private notifications: NotificationsService,
     private mail: MailService,
     private realtime: RealtimeService,
+    @Optional() private whatsapp?: WhatsappService,
   ) {}
 
   // Instante UTC real de inicio de una cita. `date` se guarda como medianoche
@@ -1147,9 +1152,16 @@ export class AppointmentsService {
           },
           customer: { email: { not: null } },
         },
-        select: { id: true },
+        select: {
+          id: true,
+          local: { select: { notifyConfig: true } },
+        },
       });
       for (const a of appts) {
+        // Recordatorio por correo: respeta el interruptor de ESTA sede (activo
+        // por defecto).
+        const notify = resolveLocalNotify(a.local?.notifyConfig);
+        if (!notify.appointments.emailReminder) continue;
         const ok = await this.sendAppointmentMail(
           a.id,
           'reminder',
@@ -1191,6 +1203,386 @@ export class AppointmentsService {
     } catch (e: any) {
       this.logger.error(`Recordatorios de cita fallaron: ${e?.message}`);
     }
+    try {
+      const n = await this.sendDueWhatsapp();
+      if (n) this.logger.log(`WhatsApp de cita enviados al cliente: ${n}`);
+    } catch (e: any) {
+      this.logger.error(`WhatsApp de cita fallaron: ${e?.message}`);
+    }
+  }
+
+  // Credenciales del WhatsApp CENTRAL de Pegazo (el número que ya está en Meta).
+  // Los recordatorios/confirmaciones de cita SIEMPRE salen de este número, igual
+  // que las confirmaciones de pedido, para que cada negocio siga usando su propia
+  // app de WhatsApp Business con normalidad. El nombre del negocio viaja dentro
+  // del mensaje (variable de la plantilla). Devuelve null si no está configurado.
+  private resolvePegazoWhatsapp(): {
+    token: string;
+    phoneId: string;
+    reminderTemplate: string | null;
+    confirmTemplate: string | null;
+    lang: string;
+  } | null {
+    const token = process.env.WA_PEGAZO_TOKEN;
+    const phoneId = process.env.WA_PEGAZO_PHONE_ID;
+    if (!token || !phoneId) return null;
+    return {
+      token,
+      phoneId,
+      reminderTemplate: process.env.WA_PEGAZO_APPT_REMINDER_TEMPLATE || null,
+      confirmTemplate: process.env.WA_PEGAZO_APPT_CONFIRM_TEMPLATE || null,
+      lang: process.env.WA_PEGAZO_LANG || 'es',
+    };
+  }
+
+  // Asegura (y devuelve) el token del enlace de confirmación de una cita.
+  private async ensureConfirmToken(
+    appointmentId: number,
+    current: string | null,
+  ): Promise<string> {
+    if (current) return current;
+    const token = randomBytes(16).toString('hex');
+    await this.prisma.appointment.update({
+      where: { id: appointmentId },
+      data: { confirmToken: token },
+    });
+    return token;
+  }
+
+  // Envía al CLIENTE por WhatsApp (desde el número central de Pegazo) el
+  // recordatorio (24h antes) o la confirmación (1h antes, con enlace para
+  // confirmar). Reutiliza la misma mecánica que las confirmaciones de pedido.
+  // Devuelve true solo si Meta aceptó el envío. Nunca lanza.
+  private async sendAppointmentWhatsapp(
+    appointmentId: number,
+    kind: 'reminder' | 'confirm',
+  ): Promise<boolean> {
+    const wa = this.resolvePegazoWhatsapp();
+    const template =
+      kind === 'reminder' ? wa?.reminderTemplate : wa?.confirmTemplate;
+    if (!this.whatsapp || !wa || !template) return false;
+
+    const appt = await this.prisma.appointment.findUnique({
+      where: { id: appointmentId },
+      include: {
+        service: { select: { name: true } },
+        barber: { select: { name: true } },
+        local: { select: { name: true, address: true } },
+        customer: { select: { name: true, phone: true } },
+      },
+    });
+    const phone = String(appt?.customer?.phone || '').replace(/\D/g, '');
+    if (!appt || !phone) return false;
+
+    // Nombre del negocio que ve el cliente: el del LOCAL de la cita si la empresa
+    // tiene varias sedes; si solo hay una, el de la empresa.
+    const company: any = await this.prisma.company.findUnique({
+      where: { id: appt.companyId },
+      select: { name: true, mailFromName: true, websiteName: true },
+    });
+    const localCount = await this.prisma.local.count({
+      where: { companyId: appt.companyId, status: { not: 'ELIMINADO' as any } },
+    });
+    const businessName =
+      (localCount > 1 && appt.local?.name) ||
+      company?.name ||
+      company?.websiteName ||
+      company?.mailFromName ||
+      'tu negocio';
+
+    const customerName = appt.customer?.name || 'Hola';
+    const serviceName = appt.service?.name || 'tu servicio';
+    const professionalName = appt.barber?.name || 'nuestro equipo';
+    const placeName =
+      [appt.local?.name, appt.local?.address].filter(Boolean).join(' · ') ||
+      businessName;
+    const timeLabel = appt.startTime || 'la hora acordada';
+    const dateLabel = new Date(appt.date).toLocaleDateString('es-CO', {
+      weekday: 'long',
+      day: 'numeric',
+      month: 'long',
+      timeZone: 'UTC',
+    });
+
+    if (kind === 'reminder') {
+      // {{1}} cliente · {{2}} negocio · {{3}} fecha · {{4}} hora · {{5}} servicio
+      // · {{6}} profesional · {{7}} lugar.
+      return this.whatsapp.sendOrderTemplate({
+        token: wa.token,
+        phoneId: wa.phoneId,
+        template,
+        lang: wa.lang,
+        to: phone,
+        bodyParams: [
+          customerName,
+          businessName,
+          dateLabel,
+          timeLabel,
+          serviceName,
+          professionalName,
+          placeName,
+        ],
+      });
+    }
+
+    // confirm: {{1}} cliente · {{2}} negocio · {{3}} hora · {{4}} servicio ·
+    // {{5}} lugar. Botón URL dinámico = el token del enlace de confirmación
+    // (base de la plantilla: https://pegazo.co/cita/confirmar?t=).
+    const token = await this.ensureConfirmToken(appt.id, appt.confirmToken);
+    return this.whatsapp.sendOrderTemplate({
+      token: wa.token,
+      phoneId: wa.phoneId,
+      template,
+      lang: wa.lang,
+      to: phone,
+      bodyParams: [
+        customerName,
+        businessName,
+        timeLabel,
+        serviceName,
+        placeName,
+      ],
+      buttonUrlSuffix: token,
+    });
+  }
+
+  // Pase del cron (cada 5 min): envía el recordatorio 24h antes y la confirmación
+  // 1h antes a los clientes con teléfono, desde el número central de Pegazo. Usa
+  // waReminderSentAt / waConfirmSentAt como dedup para no repetir. Activo por
+  // defecto por sede; cada local puede apagar su recordatorio/confirmación desde
+  // Configuración (Local.notifyConfig). Solo corre si el WhatsApp central está
+  // configurado.
+  private async sendDueWhatsapp(): Promise<number> {
+    const wa = this.resolvePegazoWhatsapp();
+    if (!this.whatsapp || !wa || (!wa.reminderTemplate && !wa.confirmTemplate)) {
+      return 0;
+    }
+
+    const now = new Date();
+    const startDay = this.colombiaTodayMidnightUtc();
+    const appts = await this.prisma.appointment.findMany({
+      where: {
+        status: {
+          in: [AppointmentStatus.CONFIRMADA, AppointmentStatus.PENDIENTE],
+        },
+        date: {
+          gte: startDay,
+          lt: new Date(startDay.getTime() + 3 * 86400000),
+        },
+        customer: { phone: { not: null } },
+        OR: [{ waReminderSentAt: null }, { waConfirmSentAt: null }],
+      },
+      select: {
+        id: true,
+        date: true,
+        startTime: true,
+        localId: true,
+        local: { select: { notifyConfig: true } },
+        waReminderSentAt: true,
+        waConfirmSentAt: true,
+      },
+    });
+
+    let sent = 0;
+    for (const a of appts) {
+      const start = this.startInstant(a.date, a.startTime);
+      const mins = Math.round((start.getTime() - now.getTime()) / 60000);
+      if (mins <= 0) continue;
+
+      // Config efectiva de ESTA sede (activo por defecto). Cada canal se gobierna
+      // por separado.
+      const notify = resolveLocalNotify(a.local?.notifyConfig);
+
+      // Confirmación: dentro de la última hora antes de la cita.
+      if (
+        mins <= 60 &&
+        !a.waConfirmSentAt &&
+        wa.confirmTemplate &&
+        notify.appointments.waConfirm
+      ) {
+        const ok = await this.sendAppointmentWhatsapp(a.id, 'confirm').catch(
+          () => false,
+        );
+        if (ok) {
+          await this.prisma.appointment.update({
+            where: { id: a.id },
+            data: { waConfirmSentAt: new Date() },
+          });
+          sent++;
+        }
+        continue;
+      }
+
+      // Recordatorio: al cruzar la marca de 24h antes (y por encima de 1h, para
+      // no solaparse con la confirmación).
+      if (
+        mins > 60 &&
+        mins <= 1440 &&
+        !a.waReminderSentAt &&
+        wa.reminderTemplate &&
+        notify.appointments.waReminder
+      ) {
+        const ok = await this.sendAppointmentWhatsapp(a.id, 'reminder').catch(
+          () => false,
+        );
+        if (ok) {
+          await this.prisma.appointment.update({
+            where: { id: a.id },
+            data: { waReminderSentAt: new Date() },
+          });
+          sent++;
+        }
+      }
+    }
+    return sent;
+  }
+
+  // Envío MANUAL desde el módulo de citas: el negocio toca "Enviar recordatorio"
+  // o "Enviar confirmación" en una cita concreta. Explícito, así que NO depende
+  // del interruptor automático de la sede (pero sí necesita teléfono del cliente
+  // y el WhatsApp central configurado). Respeta el acceso por local.
+  async sendAppointmentWhatsappNow(
+    appointmentId: number,
+    kind: 'reminder' | 'confirm',
+    user: any,
+  ) {
+    if (kind !== 'reminder' && kind !== 'confirm') {
+      throw new BadRequestException('Tipo de mensaje no válido.');
+    }
+    const appt = await this.prisma.appointment.findUnique({
+      where: { id: appointmentId },
+      select: {
+        id: true,
+        localId: true,
+        companyId: true,
+        customer: { select: { phone: true } },
+      },
+    });
+    if (!appt) throw new NotFoundException('Cita no encontrada.');
+    await assertLocalAccess(this.prisma, user, appt.localId);
+
+    const phone = String(appt.customer?.phone || '').replace(/\D/g, '');
+    if (!phone) {
+      throw new BadRequestException(
+        'El cliente no tiene un teléfono registrado. Agrégaselo en su ficha para poder enviarle el mensaje por WhatsApp.',
+      );
+    }
+
+    const wa = this.resolvePegazoWhatsapp();
+    const template =
+      kind === 'reminder' ? wa?.reminderTemplate : wa?.confirmTemplate;
+    if (!this.whatsapp || !wa || !template) {
+      throw new BadRequestException(
+        'El WhatsApp de recordatorios aún no está configurado. Contacta al soporte.',
+      );
+    }
+
+    const ok = await this.sendAppointmentWhatsapp(appt.id, kind).catch(
+      () => false,
+    );
+    if (!ok) {
+      throw new BadRequestException(
+        'No se pudo enviar el mensaje por WhatsApp. Intenta de nuevo en un momento.',
+      );
+    }
+
+    // Marca el envío para que el automático no lo repita.
+    await this.prisma.appointment.update({
+      where: { id: appt.id },
+      data:
+        kind === 'confirm'
+          ? { waConfirmSentAt: new Date() }
+          : { waReminderSentAt: new Date() },
+    });
+
+    return {
+      success: true,
+      message:
+        kind === 'confirm'
+          ? 'Confirmación enviada por WhatsApp.'
+          : 'Recordatorio enviado por WhatsApp.',
+    };
+  }
+
+  // El CLIENTE confirma su cita tocando el enlace del WhatsApp. Público (el token
+  // es único y secreto). Idempotente: no duplica el aviso ni cambia nada dos veces.
+  async confirmAppointmentByToken(token: string) {
+    const t = String(token || '').trim();
+    if (!t) throw new BadRequestException('Falta el código de confirmación.');
+    const appt = await this.prisma.appointment.findUnique({
+      where: { confirmToken: t },
+      select: { id: true, clientConfirmed: true, status: true, companyId: true },
+    });
+    if (!appt) throw new NotFoundException('No encontramos esa cita.');
+
+    const already = appt.clientConfirmed;
+    if (!already) {
+      const data: any = { clientConfirmed: true };
+      // Una cita pendiente pasa a confirmada; nunca pisa una completada/cancelada.
+      if (appt.status === AppointmentStatus.PENDIENTE) {
+        data.status = AppointmentStatus.CONFIRMADA;
+      }
+      await this.prisma.appointment.update({
+        where: { id: appt.id },
+        data,
+      });
+      this.realtime?.emit(appt.companyId, 'appointments', 'update');
+    }
+    return { success: true, alreadyConfirmed: already };
+  }
+
+  // Resumen de la cita para la página de confirmación (el cliente revisa sus
+  // datos antes de confirmar). Se identifica SOLO por el token. No expone datos
+  // sensibles más allá de lo necesario.
+  async getAppointmentSummaryByToken(token: string) {
+    const t = String(token || '').trim();
+    if (!t) throw new BadRequestException('Falta el código de confirmación.');
+    const appt = await this.prisma.appointment.findUnique({
+      where: { confirmToken: t },
+      include: {
+        service: { select: { name: true } },
+        barber: { select: { name: true } },
+        local: { select: { name: true, address: true } },
+        customer: { select: { name: true } },
+        company: {
+          select: { name: true, logo: true, primaryColor: true },
+        },
+      },
+    });
+    if (!appt) throw new NotFoundException('No encontramos esa cita.');
+
+    const localCount = await this.prisma.local.count({
+      where: { companyId: appt.companyId, status: { not: 'ELIMINADO' as any } },
+    });
+    const businessName =
+      (localCount > 1 && appt.local?.name) || appt.company?.name || 'Tu negocio';
+    const dateLabel = new Date(appt.date).toLocaleDateString('es-CO', {
+      weekday: 'long',
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+      timeZone: 'UTC',
+    });
+
+    return {
+      alreadyConfirmed: appt.clientConfirmed,
+      cancelled: appt.status === AppointmentStatus.CANCELADA,
+      business: {
+        name: businessName,
+        logo: appt.company?.logo || null,
+        color: appt.company?.primaryColor || null,
+      },
+      customer: { name: appt.customer?.name || null },
+      appointment: {
+        dateLabel,
+        time: appt.startTime,
+        service: appt.service?.name || null,
+        professional: appt.barber?.name || null,
+        place:
+          [appt.local?.name, appt.local?.address].filter(Boolean).join(' · ') ||
+          businessName,
+      },
+    };
   }
 
   // Envía al barbero un recordatorio push de las citas próximas (dentro de los

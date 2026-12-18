@@ -87,6 +87,23 @@ export class CompanySettingsController {
     return this.service.syncLoyaltyFromSales(req.user);
   }
 
+  // Notificaciones (recordatorios/confirmaciones) POR LOCAL: leer y editar la
+  // config de una sede. El dueño elige la sede (localId); el admin, la suya.
+  @Roles('SUPER_ADMIN', 'ADMIN')
+  @Get('notifications')
+  getNotifications(@Req() req, @Query('localId') localId?: string) {
+    return this.service.getNotifySettings(req.user, localId);
+  }
+
+  @Roles('SUPER_ADMIN', 'ADMIN')
+  @Patch('notifications')
+  updateNotifications(
+    @Body() dto: { localId?: number | string; config?: any },
+    @Req() req,
+  ) {
+    return this.service.updateNotifySettings(req.user, dto?.localId, dto?.config);
+  }
+
   // Apariencia por local: el admin la cambia en su sede; el dueño en la que
   // elija (localId). Sin localId, el dueño cambia el valor por defecto (empresa).
   @Roles('SUPER_ADMIN', 'ADMIN')
