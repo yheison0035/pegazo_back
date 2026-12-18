@@ -12,7 +12,7 @@
 
 import { BUSINESS_TYPE_MODULES } from '@/business-types/business-types.seed';
 import { pruneOrphanModules } from '@/common/sanitize-modules.util';
-import { LeadProfile } from './conversation-engine';
+import type { LeadProfile } from './conversation-engine';
 
 interface Refinement {
   key: string;
@@ -120,4 +120,63 @@ export function botProfileToAnswers(p: LeadProfile): SetupAnswers {
 
 export function recommendSetupFromProfile(p: LeadProfile): SetupResult {
   return recommendSetup(botProfileToAnswers(p));
+}
+
+// Etiquetas amables de cada modulo, ESPEJO de TOGGLEABLE_MODULES del front
+// (admin_europeatvstore/src/config/modules.js). Se usan para que el bot anuncie
+// los MISMOS modulos reales que vera el cliente al entrar (WelcomeWizard), no una
+// lista corta aparte. Si aparece una clave sin etiqueta, se muestra prolija.
+const MODULE_LABELS: Record<string, string> = {
+  sales: 'Realizar factura (POS)',
+  delivered_sales: 'Ventas realizadas',
+  cash: 'Caja (abrir/cerrar)',
+  cartera: 'Créditos',
+  prestamos: 'Préstamos',
+  layaway: 'Plan separe (apartados)',
+  returns: 'Devoluciones',
+  quotes: 'Cotizaciones',
+  customers: 'Clientes',
+  loyalty: 'Fidelización',
+  memberships: 'Membresías',
+  services: 'Servicios',
+  appointments: 'Citas',
+  clinical: 'Historia clínica',
+  mesas: 'Mesas (restaurante)',
+  kitchen: 'Cocina (KDS)',
+  storage: 'Guarda cascos',
+  parking: 'Parqueadero',
+  inventory: 'Inventario',
+  'catalog-web': 'Catálogo web',
+  categories: 'Categorías',
+  brands: 'Marcas',
+  supplies: 'Insumos',
+  providers: 'Proveedores',
+  purchases: 'Compras',
+  expenses: 'Gastos',
+  payables: 'Cuentas por pagar',
+  'employee-charges': 'Cargos a empleados',
+  bank: 'Consignaciones (banco)',
+  impuestos: 'Impuestos (IVA)',
+  statistics: 'Estadísticas y reportes',
+  users: 'Usuarios y roles',
+  locals: 'Locales / sedes',
+  website: 'Tienda online',
+  orders: 'Pedidos de la tienda',
+  blog: 'Blog',
+  properties: 'Inmuebles',
+  'property-owners': 'Propietarios',
+  leads: 'Prospectos (embudo)',
+};
+
+/** Clave de modulo -> etiqueta amable (prolija si no esta en el mapa). */
+export function moduleLabel(key: string): string {
+  if (MODULE_LABELS[key]) return MODULE_LABELS[key];
+  const s = key.replace(/[-_]/g, ' ');
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
+/** Etiquetas de los modulos REALES que tendria el cliente segun su perfil
+ *  (los mismos que arma recommendSetupFromProfile y ve el WelcomeWizard). */
+export function moduleLabelsFromProfile(p: LeadProfile): string[] {
+  return recommendSetupFromProfile(p).modules.map(moduleLabel);
 }

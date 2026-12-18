@@ -13,6 +13,11 @@
  * luego se pide UNA sola cosa fácil, con opciones para no hacer escribir.
  */
 
+// Módulos reales que armaría el perfil (misma lógica que el register web y que
+// ve el cliente en el WelcomeWizard). Sigue siendo puro: onboarding-recommend
+// solo depende de datos semilla y utilidades, no de la BD ni de WhatsApp.
+import { moduleLabelsFromProfile } from './onboarding-recommend';
+
 export const PEGAZO_PRICE_MONTHLY = 150000;
 
 export type Sells = 'PRODUCTOS' | 'SERVICIOS' | 'AMBOS';
@@ -251,34 +256,6 @@ export const heuristicClassifier: FreeTextClassifier = (text) => {
   return null;
 };
 
-// ─────────────────────────────────────────────────────────────────────────
-// Recomendación HONESTA de módulos según el perfil (solo módulos que existen).
-// ─────────────────────────────────────────────────────────────────────────
-export function recommendModules(p: LeadProfile): string[] {
-  if (p.vertical === 'INMOBILIARIA') {
-    return [
-      'Inmuebles y propietarios',
-      'Seguimiento de interesados (prospectos)',
-      'Clientes',
-      'Reportes y finanzas',
-    ];
-  }
-  const mods: string[] = ['Ventas rápidas (POS)'];
-  const hasProducts =
-    p.sells === 'PRODUCTOS' || p.sells === 'AMBOS' || !p.sells;
-  const hasServices = p.sells === 'SERVICIOS' || p.sells === 'AMBOS';
-  if (hasProducts) mods.push('Inventario');
-  if (hasServices) mods.push('Agenda de citas');
-  mods.push('Clientes', 'Facturación electrónica DIAN');
-  if (p.pain === 'FIAR') mods.push('Fiado y plan separe');
-  if (p.pain === 'VENDER_ONLINE') mods.push('Tienda online');
-  if (p.pain === 'EMPLEADOS') mods.push('Control de empleados');
-  if (p.locals === 'VARIAS') mods.push('Multi-sede');
-  mods.push('Reportes del negocio');
-  // Únicos, conservando orden.
-  return Array.from(new Set(mods));
-}
-
 const money = (n: number) => '$' + n.toLocaleString('es-CO');
 
 // ─────────────────────────────────────────────────────────────────────────
@@ -366,10 +343,14 @@ function closing(profile: LeadProfile): BotReply {
   const intro = atypical
     ? `¡Gracias por contarme${name}! Tu negocio lo montamos *personalizado* para que te quede perfecto 💪`
     : `¡Listo${name}! Ya tengo lo principal de tu negocio 🙌\n\n` +
-      `Por lo que me cuentas, en Pegazo trabajarías con:\n\n` +
-      recommendModules(profile)
-        .map((m) => `• ${m}`)
-        .join('\n');
+      `Por lo que me cuentas, tu Pegazo quedaría armado a tu medida y vendría ` +
+      `listo con todo esto 👇\n\n` +
+      // Los MISMOS módulos reales que verá al entrar (WelcomeWizard), no una
+      // lista corta aparte. Compacto (estilo "chips") para que se vea TODO sin
+      // volverse un muro de texto en WhatsApp.
+      '✅ ' +
+      moduleLabelsFromProfile(profile).join(' · ') +
+      `\n\n_Y lo seguimos ajustando contigo por este mismo chat._`;
   return {
     text:
       `${intro}\n\n` +
