@@ -1450,9 +1450,12 @@ export class AppointmentsService {
         date: true,
         startTime: true,
         status: true,
+        // clientConfirmed + telefono del cliente: para el boton "Confirmar por
+        // WhatsApp" en las tarjetas del dia del calendario.
+        clientConfirmed: true,
         barber: { select: { id: true, name: true } },
         service: { select: { name: true } },
-        customer: { select: { name: true } },
+        customer: { select: { name: true, phone: true } },
         local: { select: { id: true, name: true } },
       },
     });
