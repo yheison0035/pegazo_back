@@ -140,6 +140,11 @@ export class AppointmentsService {
       /\D/g,
       '',
     );
+    // Número al que llegan los PEDIDOS del catálogo. Si no hay uno dedicado, se
+    // usa el WhatsApp de contacto (y, en última instancia, el teléfono).
+    const orderWhatsapp = String(
+      override.orderWhatsapp || override.whatsapp || company.phone || '',
+    ).replace(/\D/g, '');
 
     return {
       success: true,
@@ -157,6 +162,10 @@ export class AppointmentsService {
         musicUrl: override.musicUrl || null,
         // Tema visual del catálogo/menú (solo aplica a mode='catalog').
         catalogTheme: override.catalogTheme || null,
+        // Tipografía del catálogo (id de fuente; null = por defecto).
+        catalogFont: override.catalogFont || null,
+        // WhatsApp para recibir pedidos del catálogo (carrito → pedido).
+        orderWhatsapp,
         // Reglas de categorías para agrupar los servicios como un menú (orden
         // definido por la empresa). Cada grupo: { title, icon?, any?, all?, not? }
         // con palabras clave que se buscan en el nombre del servicio.

@@ -189,6 +189,11 @@ export class CompaniesService {
         tagline: cfg.tagline || '',
         subtitle: cfg.subtitle || '',
         whatsapp: cfg.whatsapp || '',
+        // Número al que llegan los PEDIDOS del catálogo (carrito → WhatsApp). Si
+        // se deja vacío, el catálogo usa el WhatsApp de contacto.
+        orderWhatsapp: cfg.orderWhatsapp || '',
+        // Tipografía del catálogo público (id de crmFonts en el front).
+        catalogFont: cfg.catalogFont || '',
         heroImage: cfg.heroImage || '',
         ravenImage: cfg.ravenImage || '',
         musicUrl: cfg.musicUrl || '',
@@ -249,6 +254,32 @@ export class CompaniesService {
       const w = String(dto.whatsapp || '').replace(/\D/g, '');
       if (w) cfg.whatsapp = w;
       else delete cfg.whatsapp;
+    }
+    // Número de WhatsApp para recibir PEDIDOS del catálogo (solo dígitos).
+    if (dto.orderWhatsapp !== undefined) {
+      const w = String(dto.orderWhatsapp || '').replace(/\D/g, '');
+      if (w) cfg.orderWhatsapp = w;
+      else delete cfg.orderWhatsapp;
+    }
+    // Tipografía del catálogo: solo se aceptan ids conocidos (deben coincidir con
+    // CRM_FONTS del front, src/config/crmFonts.js). 'system' = fuente por defecto.
+    if (dto.catalogFont !== undefined) {
+      const CATALOG_FONTS = [
+        'system',
+        'inter',
+        'roboto',
+        'poppins',
+        'montserrat',
+        'opensans',
+        'lato',
+        'nunito',
+        'dmsans',
+        'worksans',
+        'jakarta',
+      ];
+      const f = String(dto.catalogFont || '').trim();
+      if (f && f !== 'system' && CATALOG_FONTS.includes(f)) cfg.catalogFont = f;
+      else delete cfg.catalogFont;
     }
 
     // Intro (portada) — se preserva serviceGroups y demás claves existentes.
