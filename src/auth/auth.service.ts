@@ -253,6 +253,14 @@ export class AuthService {
 
     const hashedPassword = await bcrypt.hash(dto.password, 10);
 
+    // Fecha de nacimiento del dueño: se guarda solo si parsea a una fecha válida
+    // (el alta la manda en ISO; un valor no parseable se ignora sin romper).
+    let ownerBirthdate: Date | null = null;
+    if (dto.ownerBirthdate) {
+      const d = new Date(dto.ownerBirthdate);
+      if (!Number.isNaN(d.getTime())) ownerBirthdate = d;
+    }
+
     // Defaults del tipo (horario, exigir caja, fidelización) para la empresa nueva.
     const typeDefaults = await this.companyDefaultsForType(
       dto.type ?? BusinessType.COMERCIO,
@@ -286,6 +294,7 @@ export class AuthService {
           logo: dto.logo?.trim() || null,
           status: Status.ACTIVO,
           plan: dto.plan,
+          nit: dto.nit?.trim() || null,
           // Auto-registro: queda marcada para que, al entrar, solo vea el muro
           // de adaptación hasta que la plataforma la active o le dé días gratis.
           selfRegistered: true,
@@ -305,6 +314,10 @@ export class AuthService {
           email,
           password: hashedPassword,
           phone: dto.phone?.trim() || null,
+          // Datos del alta para precargar el perfil (solo si vinieron).
+          document: dto.ownerDocument?.trim() || null,
+          city: dto.ownerCity?.trim() || null,
+          ...(ownerBirthdate ? { birthdate: ownerBirthdate } : {}),
           role: Role.SUPER_ADMIN,
           status: Status.ACTIVO,
           companyId: company.id,

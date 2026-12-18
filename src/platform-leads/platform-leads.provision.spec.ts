@@ -13,7 +13,9 @@ function fullProfileAtNit(): LeadProfile {
     idNumber: '123456',
     cellphone: '3001112233',
     companyEmail: 'nueva@example.com',
-    birthDate: '1990-01-01',
+    // El bot guarda la fecha como DD/MM/YYYY (ver cleanBirthDate).
+    birthDate: '20/05/1990',
+    city: 'Medellin',
     companyName: 'Barberia Ana',
   };
 }
@@ -69,6 +71,12 @@ describe('PlatformLeadsService · aprovisionamiento al terminar el registro', ()
       type: 'SERVICIOS',
       plan: 'ORBITA',
     });
+    // Datos del alta propagados para precargar el perfil (cedula, ciudad, NIT) y
+    // la fecha convertida de DD/MM/YYYY a ISO (yyyy-mm-dd).
+    expect(dto.ownerDocument).toBe('123456');
+    expect(dto.ownerCity).toBe('Medellin');
+    expect(dto.ownerBirthdate).toBe('1990-05-20');
+    expect(dto.nit).toBe('900123456');
     expect(Array.isArray(dto.enabledModules)).toBe(true);
     expect(dto.enabledModules).toEqual(
       expect.arrayContaining(['services', 'appointments', 'customers']),

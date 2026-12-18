@@ -76,6 +76,12 @@ export class PlatformLeadsService {
     // Contrasena aleatoria fuerte: el cliente entra con ella y la cambia dentro.
     const password = randomBytes(18).toString('base64url');
 
+    // La fecha del bot viene como DD/MM/YYYY; la pasamos a ISO (yyyy-mm-dd) para
+    // que registerBusiness la parsee. Si no encaja, se omite sin romper.
+    let ownerBirthdate: string | undefined;
+    const bd = (profile.birthDate || '').match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+    if (bd) ownerBirthdate = `${bd[3]}-${bd[2]}-${bd[1]}`;
+
     try {
       const res = await this.auth.registerBusiness({
         companyName,
@@ -83,6 +89,11 @@ export class PlatformLeadsService {
         email,
         password,
         phone: profile.cellphone || undefined,
+        // Datos del alta para precargar el perfil (el bot ya los capturó).
+        ownerDocument: profile.idNumber || undefined,
+        ownerCity: profile.city || undefined,
+        ownerBirthdate,
+        nit: profile.nit || undefined,
         type: setup.type,
         // Mismo plan que el register web: hoy el UNICO plan disponible es ORBITA
         // (los demas son "proximamente"), asi que todo registro nuevo —web o

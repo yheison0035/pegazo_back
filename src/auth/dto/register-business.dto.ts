@@ -37,6 +37,27 @@ export class RegisterBusinessDto {
   @IsString()
   phone?: string;
 
+  // Datos personales del dueño capturados en el alta (bot WhatsApp o formulario
+  // web). Opcionales: solo se guardan si vienen, para precargar el perfil y no
+  // volver a pedirlos. La fecha va en ISO (yyyy-mm-dd) o cualquier valor que
+  // Date pueda parsear; si no parsea, se ignora.
+  @IsOptional()
+  @IsString()
+  ownerDocument?: string;
+
+  @IsOptional()
+  @IsString()
+  ownerBirthdate?: string;
+
+  @IsOptional()
+  @IsString()
+  ownerCity?: string;
+
+  // NIT de la empresa (si el cliente lo dio en el alta).
+  @IsOptional()
+  @IsString()
+  nit?: string;
+
   // URL del logo ya subido a Cloudinary (opcional).
   @IsOptional()
   @IsString()
