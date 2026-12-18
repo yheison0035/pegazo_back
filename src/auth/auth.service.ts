@@ -314,9 +314,9 @@ export class AuthService {
           email,
           password: hashedPassword,
           phone: dto.phone?.trim() || null,
-          // Datos del alta para precargar el perfil (solo si vinieron).
+          // Datos del alta para precargar el perfil (solo si vinieron). La ciudad
+          // NO se precarga: el perfil la pide como departamento+ciudad (selects).
           document: dto.ownerDocument?.trim() || null,
-          city: dto.ownerCity?.trim() || null,
           ...(ownerBirthdate ? { birthdate: ownerBirthdate } : {}),
           role: Role.SUPER_ADMIN,
           status: Status.ACTIVO,

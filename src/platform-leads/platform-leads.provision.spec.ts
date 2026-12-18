@@ -71,12 +71,13 @@ describe('PlatformLeadsService · aprovisionamiento al terminar el registro', ()
       type: 'SERVICIOS',
       plan: 'ORBITA',
     });
-    // Datos del alta propagados para precargar el perfil (cedula, ciudad, NIT) y
-    // la fecha convertida de DD/MM/YYYY a ISO (yyyy-mm-dd).
+    // Datos del alta propagados para precargar el perfil (cedula, NIT) y la fecha
+    // convertida de DD/MM/YYYY a ISO. La CIUDAD NO se propaga (el perfil la pide
+    // como departamento+ciudad; la completa el dueno en su perfil).
     expect(dto.ownerDocument).toBe('123456');
-    expect(dto.ownerCity).toBe('Medellin');
     expect(dto.ownerBirthdate).toBe('1990-05-20');
     expect(dto.nit).toBe('900123456');
+    expect(dto.ownerCity).toBeUndefined();
     expect(Array.isArray(dto.enabledModules)).toBe(true);
     expect(dto.enabledModules).toEqual(
       expect.arrayContaining(['services', 'appointments', 'customers']),

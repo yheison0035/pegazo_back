@@ -13,6 +13,7 @@ import {
   UserInput,
   LeadProfile,
   accountReadyReply,
+  finishedReply,
 } from './conversation-engine';
 import { WhatsappBotService } from './whatsapp-bot.service';
 import { MailService } from '@/mail/mail.service';
@@ -54,6 +55,13 @@ export class PlatformLeadsService {
     return (process.env.FRONTEND_URL || 'https://pegazo.co').replace(/\/$/, '');
   }
 
+  /** Minutos de inactividad tras los que, si un lead ya finalizado vuelve a
+   *  escribir, el bot repite el acuse (mismo umbral que el re-enganche). */
+  private get idleMinutes(): number {
+    const n = Number(process.env.WHATSAPP_BOT_IDLE_MINUTES);
+    return Number.isFinite(n) && n > 0 ? n : 60;
+  }
+
   /**
    * Crea la cuenta del cliente (empresa + admin) con el MISMO camino que el
    * register web (AuthService.registerBusiness → selfRegistered, sin pagar).
@@ -89,9 +97,10 @@ export class PlatformLeadsService {
         email,
         password,
         phone: profile.cellphone || undefined,
-        // Datos del alta para precargar el perfil (el bot ya los capturó).
+        // Datos del alta para precargar el perfil (el bot ya los capturó). La
+        // ciudad NO se precarga: el perfil la maneja como departamento+ciudad
+        // (selects) y un texto libre no lo lee; la completa el dueño en su perfil.
         ownerDocument: profile.idNumber || undefined,
-        ownerCity: profile.city || undefined,
         ownerBirthdate,
         nit: profile.nit || undefined,
         type: setup.type,
@@ -203,6 +212,46 @@ export class PlatformLeadsService {
         terminal: false,
         status: lead.status,
       };
+    }
+
+    // Lead YA FINALIZADO (DONE) que vuelve a escribir. El bot no sigue
+    // conversando: deja UN acuse por tanda de actividad. Si el cliente escribe
+    // varios mensajes seguidos, el bot CALLA (ya dejó su duda; la atenderá una
+    // persona). Si pasa un lapso de inactividad y vuelve a escribir, se acusa de
+    // nuevo. (Si alguien del equipo ya tomó el chat → HANDOFF → arriba, mudo.)
+    if (lead && lead.step === 'DONE') {
+      const profile = (lead.profile as LeadProfile) || {};
+      const gapMs = lead.lastInboundAt
+        ? Date.now() - new Date(lead.lastInboundAt).getTime()
+        : Number.POSITIVE_INFINITY;
+      // Acusar si es el primer mensaje tras finalizar (remindedAt null) o si el
+      // cliente estuvo en silencio más que el umbral de inactividad. remindedAt
+      // es seguro de reutilizar aquí: el cron de re-enganche ignora los DONE.
+      const ack = !lead.remindedAt || gapMs >= this.idleMinutes * 60_000;
+      const reply = ack ? finishedReply(!!profile.companyId) : null;
+      const inboundText = input.optionId
+        ? `(elige) ${input.optionId}`
+        : input.text || '';
+
+      await this.prisma.platformLead.update({
+        where: { id: lead.id },
+        data: {
+          lastInboundAt: new Date(),
+          ...(ack ? { remindedAt: new Date(), lastOutboundAt: new Date() } : {}),
+          messages: {
+            create: [
+              {
+                direction: 'IN',
+                text: inboundText,
+                providerMessageId: providerMessageId || null,
+              },
+              ...(reply ? [{ direction: 'OUT', text: reply.text }] : []),
+            ],
+          },
+        },
+      });
+
+      return { leadId: lead.id, reply, terminal: true, status: lead.status };
     }
 
     // Primer contacto → crear el lead y saludar (el texto inicial no importa).

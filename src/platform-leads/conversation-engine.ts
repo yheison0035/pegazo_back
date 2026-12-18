@@ -451,6 +451,24 @@ export function accountReadyReply(
   };
 }
 
+// Acuses para un lead ya FINALIZADO que vuelve a escribir. El servicio los envía
+// UNA sola vez por tanda de actividad (no en cada mensaje): si el cliente sigue
+// escribiendo seguido, el bot calla y espera al humano; tras un lapso de silencio,
+// si vuelve a escribir, se acusa de nuevo. Ver platform-leads.service.ts.
+export const ACCOUNT_FOLLOWUP_TEXT =
+  '¿Tienes alguna duda? 🙂 Escribe lo que necesites y una persona de ' +
+  'nuestro equipo te responderá por aquí mismo.';
+
+export const HANDOFF_PENDING_TEXT =
+  'Ya le pasé tu información a una persona de nuestro equipo para que te ' +
+  'escriba por aquí mismo. Si tienes una duda puntual, déjamela y se la ' +
+  'adelanto 🙌';
+
+/** Acuse para un lead finalizado que reescribe, según tenga o no cuenta creada. */
+export function finishedReply(hasAccount: boolean): BotReply {
+  return { text: hasAccount ? ACCOUNT_FOLLOWUP_TEXT : HANDOFF_PENDING_TEXT };
+}
+
 /** Submenú de "Tengo una duda": NO escala; deja retomar o pedir una persona. */
 function helpMenu(): BotReply {
   return {
@@ -487,7 +505,11 @@ function nextStepAfter(step: Step, profile: LeadProfile): Step {
     case 'ASK_CURRENT':
       return 'ASK_NAME';
     case 'ASK_NAME':
-      return 'ASK_CITY';
+      // Ya NO preguntamos la ciudad: el perfil la pide como departamento+ciudad
+      // (selects encadenados) y un texto libre no lo lee. El cliente la completa
+      // en su perfil al primer ingreso. (El handler de ASK_CITY se conserva por
+      // si algún lead quedó en ese paso antes del cambio.)
+      return 'SUMMARY';
     case 'ASK_CITY':
       return 'SUMMARY';
     default:
@@ -776,33 +798,10 @@ export function handleMessage(
 
     default: {
       // Lead ya finalizado (DONE/HANDOFF) que vuelve a escribir: nunca respondemos
-      // vacío (Meta no envía texto vacío → parecería que el bot está caído).
-      if (p.companyId) {
-        // La cuenta YA quedó creada (el propio bot la armó): no repetimos nada de
-        // "crear credenciales / coordinar pago". Solo invitamos a dejar su duda
-        // para que una persona del equipo responda.
-        return {
-          reply: {
-            text:
-              '¿Tienes alguna duda? 🙂 Escribe lo que necesites y una persona de ' +
-              'nuestro equipo te responderá por aquí mismo.',
-          },
-          state,
-          terminal: true,
-        };
-      }
-      // Lead escalado a una persona SIN cuenta creada (negocio atípico o pidió
-      // hablar con alguien): una persona lo atenderá.
-      return {
-        reply: {
-          text:
-            'Ya le pasé tu información a una persona de nuestro equipo para que te ' +
-            'escriba por aquí mismo. Si tienes una duda puntual, déjamela y se la ' +
-            'adelanto 🙌',
-        },
-        state,
-        terminal: true,
-      };
+      // vacío (Meta no envía texto vacío → parecería que el bot está caído). El
+      // anti-repetición (acusar una sola vez por tanda) vive en el servicio, que
+      // tiene el reloj y el estado; aquí solo damos el texto del acuse.
+      return { reply: finishedReply(!!p.companyId), state, terminal: true };
     }
   }
 }

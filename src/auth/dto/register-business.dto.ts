@@ -49,10 +49,6 @@ export class RegisterBusinessDto {
   @IsString()
   ownerBirthdate?: string;
 
-  @IsOptional()
-  @IsString()
-  ownerCity?: string;
-
   // NIT de la empresa (si el cliente lo dio en el alta).
   @IsOptional()
   @IsString()

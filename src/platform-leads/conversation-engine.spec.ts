@@ -71,8 +71,7 @@ describe('conversation-engine · maquina de estados', () => {
     feed({ optionId: 'UNA' }); // ASK_PAIN
     feed({ optionId: 'FACTURAR' }); // ASK_CURRENT
     feed({ optionId: 'EXCEL' }); // ASK_NAME
-    feed({ text: 'Ana' }); // ASK_CITY
-    feed({ text: 'Bogota' }); // SUMMARY
+    feed({ text: 'Ana' }); // SUMMARY (ya NO se pregunta la ciudad)
     feed({ optionId: 'REG_SI' }); // REG_FULLNAME
     feed({ text: 'Ana Perez Gomez' }); // REG_ID
     feed({ text: '1039281123' }); // REG_CELL
