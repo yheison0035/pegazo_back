@@ -56,4 +56,14 @@ describe('CompaniesService - config del catálogo (pedidos + tipografía)', () =
     const cleared = await svc.updateBookingPageConfig(user, { orderWhatsapp: '' });
     expect(cleared.data.orderWhatsapp).toBe('');
   });
+
+  it('acepta las claves de tema válidas (incl. las nuevas) y descarta inválidas', async () => {
+    const { svc } = build();
+    const ok = await svc.updateBookingPageConfig(user, { catalogTheme: 'rose' });
+    expect(ok.data.catalogTheme).toBe('rose');
+    const bad = await svc.updateBookingPageConfig(user, {
+      catalogTheme: 'arcoiris',
+    });
+    expect(bad.data.catalogTheme).toBe('');
+  });
 });

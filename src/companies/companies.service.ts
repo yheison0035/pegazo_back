@@ -229,7 +229,21 @@ export class CompaniesService {
     // Tema del catálogo/menú (página pública de productos).
     if (dto.catalogTheme !== undefined) {
       const th = String(dto.catalogTheme || '').trim();
-      if (['clean', 'dark', 'warm', 'fresh', 'bold'].includes(th))
+      if (
+        [
+          'clean',
+          'dark',
+          'warm',
+          'fresh',
+          'bold',
+          'rose',
+          'ocean',
+          'lavender',
+          'teal',
+          'coral',
+          'mono',
+        ].includes(th)
+      )
         cfg.catalogTheme = th;
       else delete cfg.catalogTheme;
     }
