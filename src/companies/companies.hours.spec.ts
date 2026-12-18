@@ -2,6 +2,7 @@ import { Test } from '@nestjs/testing';
 import { CompaniesService } from './companies.service';
 import { PrismaService } from '@/prisma.service';
 import { MailService } from '@/mail/mail.service';
+import { PlansConfigService } from '@/common/plans-config.service';
 
 // Horario de atención por DÍA de la semana: se sanea y se guarda en
 // bookingConfig.weekHours sin pisar el resto de la config de la página de citas,
@@ -29,6 +30,10 @@ describe('CompaniesService · updateHours (por día)', () => {
         CompaniesService,
         { provide: PrismaService, useValue: prisma },
         { provide: MailService, useValue: { sendMail: jest.fn() } },
+        {
+          provide: PlansConfigService,
+          useValue: { priceOf: jest.fn(), planName: jest.fn() },
+        },
       ],
     }).compile();
     svc = mod.get(CompaniesService);

@@ -13,7 +13,7 @@ const build = () => {
       ),
     },
   };
-  const svc = new CompaniesService(prisma, {} as any);
+  const svc = new CompaniesService(prisma, {} as any, {} as any);
   return { svc, prisma };
 };
 

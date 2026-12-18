@@ -137,6 +137,14 @@ export class PlansConfigService implements OnModuleInit {
     return this.plans.find((x) => x.id === planId)?.name || planId || '';
   }
 
+  // Precio mensual del plan (fuente dinámica: PlanConfig, editable desde
+  // SUPER_PLATFORM). null si el plan no existe. El plan gratis (Despegue) = 0.
+  priceOf(planId?: string | null): number | null {
+    this.ensure();
+    const p = this.plans.find((x) => x.id === planId);
+    return p ? (p.priceMonthly ?? null) : null;
+  }
+
   // Configuración completa para la UI de SUPER_PLATFORM.
   config() {
     this.ensure();

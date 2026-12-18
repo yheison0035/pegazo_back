@@ -23,6 +23,7 @@ import {
   daysUntilColombia,
 } from '@/common/billing-date.util';
 import { Role, Status, Prisma, BusinessType } from '@prisma/client';
+import { PlansConfigService } from '@/common/plans-config.service';
 
 @Injectable()
 export class CompaniesService {
@@ -31,6 +32,7 @@ export class CompaniesService {
   constructor(
     private prisma: PrismaService,
     private mail: MailService,
+    private plansConfig: PlansConfigService,
   ) {}
 
   // Sede sobre la que se consulta/edita el HORARIO (cada local maneja el suyo):
@@ -1840,12 +1842,28 @@ export class CompaniesService {
   // Suscripción del PROPIO dueño (dashboard → Facturación). Estado de cobro +
   // historial de pagos de SU empresa. No requiere rol plataforma (lo ve el
   // SUPER_ADMIN/ADMIN de la empresa, scopeado a su companyId).
+  // Fecha a mostrar como "Próximo pago". Si la empresa YA pagó (tiene paidUntil),
+  // es la fecha pagada alineada a su día de cobro (dinámica). Si AÚN no ha pagado
+  // (negocio recién registrado, sin paidUntil), el próximo pago es su FECHA DE
+  // REGISTRO: el primer pago está pendiente para activar; si esa fecha ya pasó, el
+  // módulo lo refleja como vencido. Mantiene el módulo conectado con el estado real.
+  private resolveNextPaymentDate(
+    paidUntil: Date | null | undefined,
+    startDate: Date | null | undefined,
+    paymentDay: number | null | undefined,
+  ): Date | null {
+    const paid = effectiveNextPayment(paidUntil, startDate, paymentDay);
+    if (paid) return paid;
+    return startDate ? new Date(startDate) : null;
+  }
+
   async getOwnSubscription(user: any) {
     const company = await this.prisma.company.findUnique({
       where: { id: user.companyId },
       select: {
         name: true,
         status: true,
+        plan: true,
         billingMode: true,
         monthlyPrice: true,
         startDate: true,
@@ -1859,10 +1877,15 @@ export class CompaniesService {
       where: { companyId: user.companyId },
       orderBy: { paidAt: 'desc' },
     });
+    // Valor a pagar: el precio pactado de la empresa (monthlyPrice) o, si aún no
+    // tiene uno (p. ej. negocio auto-registrado antes de su primer pago), el
+    // precio de SU PLAN tomado de la config dinámica de planes (PlanConfig,
+    // editable en SUPER_PLATFORM). Así el módulo queda CONECTADO con el plan.
+    const monthlyPrice =
+      company.monthlyPrice ?? this.plansConfig.priceOf(company.plan) ?? null;
     // Próxima fecha de pago EFECTIVA: la fecha pagada alineada al día de cobro
-    // (dinámica: si cambia el día de cobro, se recalcula sin re-registrar). Los
-    // "días restantes" cuentan hasta esa fecha del ciclo.
-    const nextPaymentDate = effectiveNextPayment(
+    // (dinámica: si cambia el día de cobro, se recalcula sin re-registrar).
+    const nextPaymentDate = this.resolveNextPaymentDate(
       company.paidUntil,
       company.startDate,
       company.paymentDay,
@@ -1874,8 +1897,10 @@ export class CompaniesService {
       data: {
         name: company.name,
         status: company.status,
+        plan: company.plan,
+        planName: this.plansConfig.planName(company.plan),
         billingMode: company.billingMode,
-        monthlyPrice: company.monthlyPrice,
+        monthlyPrice,
         startDate: company.startDate,
         paymentDay: company.paymentDay,
         paidUntil: company.paidUntil,
