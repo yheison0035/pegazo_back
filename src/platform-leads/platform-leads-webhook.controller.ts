@@ -86,7 +86,16 @@ export class PlatformLeadsWebhookController {
     if (await this.leads.isDuplicate(providerMessageId)) return;
 
     const input = this.toInput(msg);
-    const res = await this.leads.handleInbound(from, input, providerMessageId);
+    let res: Awaited<ReturnType<PlatformLeadsService['handleInbound']>>;
+    try {
+      res = await this.leads.handleInbound(from, input, providerMessageId);
+    } catch (e) {
+      // Carrera con otro reintento de Meta: isDuplicate() no alcanzó a ver la
+      // fila gemela, pero el índice @unique de providerMessageId sí la bloqueó
+      // (P2002). El mensaje ya quedó procesado por el otro reintento → no-op.
+      if ((e as { code?: string })?.code === 'P2002') return;
+      throw e;
+    }
 
     // Responder al cliente solo si el bot generó respuesta (en modo humano no).
     if (res.reply) {

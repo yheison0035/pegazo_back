@@ -3216,12 +3216,11 @@ model PlatformLeadMessage {
   direction         String // 'IN' (del cliente) | 'OUT' (del bot)
   text              String
   meta              Json? // opciones mostradas / opción elegida
-  providerMessageId String? // id del mensaje en WhatsApp (dedup)
+  providerMessageId String? @unique // id del mensaje en WhatsApp (dedup; @unique bloquea doble inserción ante reintentos de Meta)
 
   createdAt DateTime @default(now())
 
   @@index([leadId])
-  @@index([providerMessageId])
 }
 
 // NOTA: el "plan separe" (apartado) NO usa modelo propio. Es una Sale normal
