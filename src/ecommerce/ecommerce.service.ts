@@ -263,6 +263,8 @@ export class EcommerceService {
           where: {
             localId: localId,
             status: 'ACTIVO',
+            // Solo productos con al menos una foto real (excluye videos).
+            images: { some: IMAGE_ONLY_WHERE },
           },
           include: {
             images: {
@@ -571,6 +573,8 @@ export class EcommerceService {
     const fullProducts = await this.prisma.inventory.findMany({
       where: {
         id: { in: products.map((p) => p.id) },
+        // Solo productos con al menos una foto real (excluye videos).
+        images: { some: IMAGE_ONLY_WHERE },
       },
       include: {
         category: true,
@@ -625,6 +629,8 @@ export class EcommerceService {
       where: {
         localId,
         status: 'ACTIVO',
+        // Solo productos con al menos una foto real (excluye videos).
+        images: { some: IMAGE_ONLY_WHERE },
       },
       orderBy: {
         createdAt: 'desc',
@@ -680,6 +686,8 @@ export class EcommerceService {
         status: 'ACTIVO',
         oldPrice: { not: null },
         salePrice: { lt: this.prisma.inventory.fields.oldPrice },
+        // Solo productos con al menos una foto real (excluye videos).
+        images: { some: IMAGE_ONLY_WHERE },
       },
       orderBy: {
         oldPrice: 'desc',
@@ -735,6 +743,8 @@ export class EcommerceService {
         localId,
         status: 'ACTIVO',
         ecommerceContent: { path: ['featured'], equals: true },
+        // Solo productos con al menos una foto real (excluye videos).
+        images: { some: IMAGE_ONLY_WHERE },
       },
       orderBy: { updatedAt: 'desc' },
       take: limit,
@@ -787,7 +797,12 @@ export class EcommerceService {
     const { localId } = website;
 
     const products = await this.prisma.inventory.findMany({
-      where: { localId, status: 'ACTIVO' },
+      where: {
+        localId,
+        status: 'ACTIVO',
+        // Solo productos con al menos una foto real (excluye videos).
+        images: { some: IMAGE_ONLY_WHERE },
+      },
       include: {
         images: { orderBy: { position: 'asc' } },
         variants: { where: { isActive: true } },
@@ -916,6 +931,8 @@ export class EcommerceService {
         gte: minPrice ? Number(minPrice) : undefined,
         lte: maxPrice ? Number(maxPrice) : undefined,
       },
+      // Solo productos con al menos una foto real (excluye videos).
+      images: { some: IMAGE_ONLY_WHERE },
     };
 
     /** CATEGORY */
@@ -1146,6 +1163,8 @@ export class EcommerceService {
         slug,
         localId: localId,
         status: 'ACTIVO',
+        // Sin fotos no se muestra en la tienda: la ficha tambien queda oculta.
+        images: { some: IMAGE_ONLY_WHERE },
       },
       include: {
         images: { orderBy: { position: 'asc' } },
@@ -1273,6 +1292,8 @@ export class EcommerceService {
         status: 'ACTIVO',
         id: { not: baseProduct.id },
         OR: orConditions,
+        // Solo productos con al menos una foto real (excluye videos).
+        images: { some: IMAGE_ONLY_WHERE },
       },
       include: {
         images: { orderBy: { position: 'asc' } },
@@ -1328,6 +1349,8 @@ export class EcommerceService {
       where: {
         status: 'ACTIVO',
         localId: localId,
+        // Solo productos con al menos una foto real (excluye videos).
+        images: { some: IMAGE_ONLY_WHERE },
       },
       orderBy: {
         updatedAt: 'desc',
@@ -1373,7 +1396,12 @@ export class EcommerceService {
     }
 
     const products = await this.prisma.inventory.findMany({
-      where: { status: 'ACTIVO', localId },
+      where: {
+        status: 'ACTIVO',
+        localId,
+        // Solo productos con al menos una foto real (excluye videos).
+        images: { some: IMAGE_ONLY_WHERE },
+      },
       orderBy: { updatedAt: 'desc' },
       include: {
         images: {
