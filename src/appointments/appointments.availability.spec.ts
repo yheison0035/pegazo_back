@@ -184,5 +184,40 @@ describe('AppointmentsService · disponibilidad por día', () => {
       );
       expect(r).toEqual({ closed: false, startHour: 9, endHour: 13 });
     });
+
+    // Herencia General → sede: una sede SIN horario semanal propio usa el
+    // general; una sede CON el suyo propio manda sobre el general.
+    it('una sede sin horario propio HEREDA el horario general', () => {
+      const r = svc.resolveBusinessHours(
+        {
+          bookingConfig: {
+            weekHours: { '1': { open: 7, close: 20, closed: false } }, // general
+            localHours: {
+              // La sede 96 solo tiene días especiales, no horario semanal propio.
+              '96': { dateOverrides: { '2027-02-01': { closed: true } } },
+            },
+          },
+        },
+        MONDAY,
+        96,
+      );
+      expect(r).toEqual({ closed: false, startHour: 7, endHour: 20 });
+    });
+
+    it('una sede con horario propio MANDA sobre el general', () => {
+      const r = svc.resolveBusinessHours(
+        {
+          bookingConfig: {
+            weekHours: { '1': { open: 7, close: 20, closed: false } }, // general
+            localHours: {
+              '5': { weekHours: { '1': { open: 10, close: 20, closed: false } } },
+            },
+          },
+        },
+        MONDAY,
+        5,
+      );
+      expect(r).toEqual({ closed: false, startHour: 10, endHour: 20 });
+    });
   });
 });

@@ -259,6 +259,8 @@ export class CompanySettingsController {
         string,
         { open?: number; close?: number; closed?: boolean }
       >;
+      // Hace que la sede vuelva a usar el horario GENERAL (borra el suyo propio).
+      resetWeekHours?: boolean;
     },
     @Req() req,
   ) {

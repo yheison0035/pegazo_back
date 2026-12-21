@@ -119,6 +119,8 @@ export class CompaniesService {
         ? cfg.localHours?.[String(settingsLocal)]?.weekHours
         : null;
     const weekHours = localWeek || cfg.weekHours || null;
+    // ¿La sede tiene horario semanal PROPIO? (si no, hereda el general).
+    const hoursOwn = settingsLocal != null && !!localWeek;
     // Excepciones por fecha (días especiales) de la sede en contexto (o las
     // generales si la sede no tiene propias).
     const localOverrides =
@@ -149,6 +151,7 @@ export class CompaniesService {
         weekHours,
         dateOverrides,
         hoursLocalId: settingsLocal,
+        hoursOwn,
         appearanceLocalId: settingsLocal,
         mailConfigured,
       },
@@ -848,6 +851,8 @@ export class CompaniesService {
         string,
         { open?: number; close?: number; closed?: boolean }
       >;
+      // Hace que la sede vuelva a usar el horario GENERAL (borra el suyo propio).
+      resetWeekHours?: boolean;
     },
   ) {
     const clamp = (h: number) => Math.min(23, Math.max(0, Math.floor(Number(h))));
@@ -861,7 +866,8 @@ export class CompaniesService {
 
     const needsCfg =
       (dto.weekHours && typeof dto.weekHours === 'object') ||
-      (dto.dateOverrides && typeof dto.dateOverrides === 'object');
+      (dto.dateOverrides && typeof dto.dateOverrides === 'object') ||
+      (dto.resetWeekHours === true && settingsLocal != null);
 
     if (needsCfg) {
       const company = await this.prisma.company.findUnique({
@@ -936,6 +942,27 @@ export class CompaniesService {
         }
       }
 
+      // ── Volver al horario general ──
+      // Quita el horario semanal propio de la sede para que herede el general.
+      // Conserva sus días especiales si los tiene; si la sede se queda sin nada
+      // propio, se elimina su entrada por completo.
+      if (dto.resetWeekHours === true && settingsLocal != null) {
+        const key = String(settingsLocal);
+        const existing = cfg.localHours?.[key];
+        if (existing) {
+          const entry: any = { ...existing };
+          delete entry.weekHours;
+          delete entry.openHour;
+          delete entry.closeHour;
+          cfg.localHours = { ...cfg.localHours };
+          if (Object.keys(entry).length === 0) {
+            delete cfg.localHours[key];
+          } else {
+            cfg.localHours[key] = entry;
+          }
+        }
+      }
+
       data.bookingConfig = cfg;
     }
 
@@ -953,20 +980,25 @@ export class CompaniesService {
       select: { openHour: true, closeHour: true, bookingConfig: true },
     });
     const cfgOut: any = company.bookingConfig || {};
-    const weekOut =
+    // Horario PROPIO de la sede (si lo tiene) y el EFECTIVO (propio o, si no, el
+    // general). El front muestra el efectivo; hoursOwn indica si es propio.
+    const localWeekOut =
       settingsLocal != null
         ? cfgOut.localHours?.[String(settingsLocal)]?.weekHours || null
-        : cfgOut.weekHours || null;
-    const overridesOut =
+        : null;
+    const weekOut = localWeekOut || cfgOut.weekHours || null;
+    const localOvOut =
       settingsLocal != null
         ? cfgOut.localHours?.[String(settingsLocal)]?.dateOverrides || null
-        : cfgOut.dateOverrides || null;
+        : null;
+    const overridesOut = localOvOut || cfgOut.dateOverrides || null;
     return {
       success: true,
       data: {
         openHour: company.openHour,
         closeHour: company.closeHour,
         hoursLocalId: settingsLocal,
+        hoursOwn: settingsLocal != null && !!localWeekOut,
         weekHours: weekOut,
         dateOverrides: overridesOut,
       },
