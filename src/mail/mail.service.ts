@@ -447,6 +447,75 @@ export class MailService {
     }
   }
 
+  // Aviso al dueño de que el canal de consignaciones dejó de recibir (o el
+  // ayudante quedó con el enlace viejo). Informativo, nunca alarmista.
+  async sendBankHealthAlert(opts: {
+    to: string;
+    companyName: string;
+    problem: 'en_riesgo' | 'roto';
+    daysSinceLast?: number | null;
+  }): Promise<{ ok: boolean }> {
+    const { to, companyName, problem, daysSinceLast } = opts;
+    if (!to) return { ok: false };
+    const base = process.env.FRONTEND_URL || 'https://pegazo.co';
+    const logo = `${base}/images/logo_pegazo.png`;
+    const url = `${base}/dashboard/bank`;
+    const titulo =
+      problem === 'roto'
+        ? 'Tus consignaciones no están llegando'
+        : 'Hace días no entran consignaciones';
+    const detalle =
+      problem === 'roto'
+        ? 'Detectamos que tu ayudante sigue enviando al enlace anterior, así que las consignaciones no están llegando a Pegazo. Entra y actualiza el ayudante con el enlace nuevo; te guiamos paso a paso.'
+        : `${
+            daysSinceLast != null
+              ? `Hace ${daysSinceLast} día${daysSinceLast !== 1 ? 's' : ''} `
+              : ''
+          }no entra ninguna consignación, aunque el aviso está activo. Puede que el ayudante esté apagado o con el enlace viejo. Entra y revisa la conexión; te guiamos paso a paso.`;
+    const subject = `${titulo} · ${companyName}`;
+    const html = `
+      <div style="background:#f4f2ee; padding:28px 0; font-family:Arial,Helvetica,sans-serif;">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:480px; margin:0 auto; background:#ffffff; border-radius:18px; overflow:hidden; box-shadow:0 8px 30px rgba(0,0,0,0.06);">
+          <tr><td style="background:linear-gradient(135deg,#EA5B0C,#F59E0B); padding:24px; text-align:center;">
+            <img src="${logo}" alt="Pegazo" width="140" style="display:inline-block; max-width:140px; height:auto;" />
+          </td></tr>
+          <tr><td style="padding:26px 28px 8px;">
+            <h1 style="margin:0 0 6px; font-size:19px; color:#1F1B16;">${titulo}</h1>
+            <p style="margin:0 0 12px; font-size:14px; color:#5b5349; line-height:1.6;">
+              ${companyName}, ${detalle}
+            </p>
+            <p style="text-align:center; margin:22px 0;">
+              <a href="${url}" style="background:linear-gradient(135deg,#EA5B0C,#F59E0B); color:#ffffff; text-decoration:none; font-weight:bold; padding:12px 24px; border-radius:12px; display:inline-block; font-size:14px;">Revisar la conexión</a>
+            </p>
+          </td></tr>
+          <tr><td style="padding:14px 24px 24px; text-align:center; border-top:1px solid #eee;">
+            <p style="margin:0; font-size:11px; color:#a89f92;">© ${new Date().getFullYear()} Pegazo · El sistema que hace despegar tu negocio</p>
+          </td></tr>
+        </table>
+      </div>`;
+    try {
+      if (this.resendEnabled()) {
+        await this.sendViaResend({ to, subject, html, fromName: 'Pegazo' });
+        return { ok: true };
+      }
+      if (this.brevoEnabled()) {
+        await this.sendViaBrevo({ to, subject, html, fromName: 'Pegazo' });
+        return { ok: true };
+      }
+      if (this.transporter) {
+        const from =
+          process.env.MAIL_FROM || process.env.MAIL_USER || 'no-reply@localhost';
+        await this.transporter.sendMail({ from, to, subject, html });
+        return { ok: true };
+      }
+      this.logger.warn(`[SIN CORREO] Aviso de banco para ${to}`);
+      return { ok: false };
+    } catch (e) {
+      this.logger.warn(`sendBankHealthAlert falló para ${to}: ${e}`);
+      return { ok: false };
+    }
+  }
+
   // Envío genérico de un documento (factura electrónica) al correo del cliente.
   // Usa la misma prioridad: Resend/Brevo (si la empresa no puso su SMTP) o el
   // SMTP propio de la empresa. Lanza si no hay ningún medio configurado.
