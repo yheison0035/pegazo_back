@@ -79,4 +79,58 @@ describe('BankService · consignaciones por local', () => {
     expect(arg.where).toEqual({ localId: 2 });
     expect((res.data as any).scope).toBe('local');
   });
+
+  // ── Estado de SALUD (Fase 1): no solo activo/inactivo, sino si ENTRA algo ──
+  const owner = { companyId: 1, id: 1, role: 'SUPER_ADMIN' };
+  const healthPrisma = ({ enabled, lastDepositAt, invalid }: any): any => ({
+    company: {
+      findUnique: jest
+        .fn()
+        .mockResolvedValue({ bankNotifyEnabled: enabled, bankNotifyToken: 'tok' }),
+    },
+    bankDeposit: {
+      findFirst: jest
+        .fn()
+        .mockResolvedValue(lastDepositAt ? { createdAt: lastDepositAt } : null),
+    },
+    bankInvalidHit: {
+      findFirst: jest
+        .fn()
+        .mockResolvedValue(invalid ? { hits: invalid, lastSeenAt: new Date() } : null),
+    },
+  });
+
+  it('salud: activo y con consignación reciente → ok', async () => {
+    const svc = await make(healthPrisma({ enabled: true, lastDepositAt: new Date() }));
+    const res = await svc.health(owner);
+    expect((res.data as any).status).toBe('ok');
+  });
+
+  it('salud: activo pero sin recibir hace semanas → en_riesgo', async () => {
+    const old = new Date(Date.now() - 27 * 86400000);
+    const svc = await make(healthPrisma({ enabled: true, lastDepositAt: old }));
+    const res = await svc.health(owner);
+    expect((res.data as any).status).toBe('en_riesgo');
+    expect((res.data as any).daysSinceLast).toBeGreaterThanOrEqual(3);
+  });
+
+  it('salud: el ayudante sigue pegándole a la llave vieja → roto', async () => {
+    const svc = await make(
+      healthPrisma({ enabled: true, lastDepositAt: new Date(), invalid: 5 }),
+    );
+    const res = await svc.health(owner);
+    expect((res.data as any).status).toBe('roto');
+  });
+
+  it('salud: activo pero nunca ha recibido → nunca', async () => {
+    const svc = await make(healthPrisma({ enabled: true, lastDepositAt: null }));
+    const res = await svc.health(owner);
+    expect((res.data as any).status).toBe('nunca');
+  });
+
+  it('salud: desactivado → off', async () => {
+    const svc = await make(healthPrisma({ enabled: false, lastDepositAt: null }));
+    const res = await svc.health(owner);
+    expect((res.data as any).status).toBe('off');
+  });
 });

@@ -438,6 +438,84 @@ export class BankService {
     };
   }
 
+  // ¿Cuántos días sin recibir una consignación antes de considerarlo "en riesgo"?
+  private static readonly STALE_DAYS = 3;
+
+  // Estado de SALUD real del canal (no solo activo/inactivo). Responde si de
+  // verdad está entrando algo, hace cuánto, y si el ayudante sigue pegándole a
+  // una llave vieja. Mismo scoping que `status` (sede del rol / sede elegida /
+  // empresa). Sin migración: se calcula con BankDeposit + BankInvalidHit.
+  async health(user: any, localId?: any) {
+    const lid = await this.resolveConfigLocal(user, localId);
+
+    // 1) Activo + token actual + token anterior, según el scope.
+    let enabled = false;
+    let token: string | null = null;
+    let scope: 'local' | 'company' = 'company';
+    if (lid) {
+      scope = 'local';
+      const cfg = await this.prisma.localBankNotify.findUnique({
+        where: { localId: lid },
+        select: { enabled: true, token: true },
+      });
+      enabled = !!cfg?.enabled;
+      token = cfg?.token || null;
+    } else {
+      const c = await this.prisma.company.findUnique({
+        where: { id: user.companyId },
+        select: { bankNotifyEnabled: true, bankNotifyToken: true },
+      });
+      enabled = !!c?.bankNotifyEnabled;
+      token = c?.bankNotifyToken || null;
+    }
+
+    // 2) Última consignación recibida en este scope.
+    const last = await this.prisma.bankDeposit.findFirst({
+      where: { companyId: user.companyId, ...(lid ? { localId: lid } : {}) },
+      orderBy: { createdAt: 'desc' },
+      select: { createdAt: true, amount: true, senderName: true },
+    });
+    const lastDepositAt = last?.createdAt || null;
+    const daysSinceLast = lastDepositAt
+      ? Math.floor((Date.now() - lastDepositAt.getTime()) / 86400000)
+      : null;
+
+    // 3) ¿El ayudante sigue pegándole a la llave vieja? (golpes a token inválido
+    // atribuidos a esta empresa/sede).
+    const invalid = await this.prisma.bankInvalidHit.findFirst({
+      where: { companyId: user.companyId, ...(lid ? { localId: lid } : {}) },
+      orderBy: { lastSeenAt: 'desc' },
+      select: { hits: true, lastSeenAt: true },
+    });
+    const hasInvalidHits = !!invalid;
+
+    // 4) Semáforo.
+    const staleDays = BankService.STALE_DAYS;
+    let statusLabel: 'off' | 'roto' | 'nunca' | 'en_riesgo' | 'ok';
+    if (!enabled) statusLabel = 'off';
+    else if (hasInvalidHits) statusLabel = 'roto';
+    else if (!lastDepositAt) statusLabel = 'nunca';
+    else if ((daysSinceLast ?? 0) >= staleDays) statusLabel = 'en_riesgo';
+    else statusLabel = 'ok';
+
+    return {
+      success: true,
+      data: {
+        scope,
+        localId: lid,
+        enabled,
+        token,
+        lastDepositAt,
+        daysSinceLast,
+        hasInvalidHits,
+        invalidHits: invalid?.hits || 0,
+        invalidLastSeenAt: invalid?.lastSeenAt || null,
+        status: statusLabel,
+        staleDays,
+      },
+    };
+  }
+
   // Crea una consignación de PRUEBA (para comprobar la voz y la notificación
   // sin depender del celular). Va por el canal autenticado, sin problemas de
   // CORS del navegador.

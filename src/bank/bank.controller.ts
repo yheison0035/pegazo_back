@@ -84,6 +84,14 @@ export class BankController {
     return this.service.status(req.user, localId);
   }
 
+  // Estado de SALUD del canal (recibiendo / sin recibir / roto / nunca).
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(...OWNER_ROLES)
+  @Get('health')
+  health(@Req() req, @Query('localId') localId?: string) {
+    return this.service.health(req.user, localId);
+  }
+
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(...OWNER_ROLES)
   @Post('test')
