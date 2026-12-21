@@ -255,6 +255,10 @@ export class CompanySettingsController {
         string,
         { open?: number; close?: number; closed?: boolean }
       >;
+      dateOverrides?: Record<
+        string,
+        { open?: number; close?: number; closed?: boolean }
+      >;
     },
     @Req() req,
   ) {

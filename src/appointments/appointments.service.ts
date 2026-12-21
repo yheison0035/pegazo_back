@@ -1877,6 +1877,23 @@ export class AppointmentsService {
     // usa el horario general de la empresa.
     const localCfg =
       localId != null ? cfg.localHours?.[String(localId)] : null;
+
+    // EXCEPCIONES POR FECHA (días especiales): si existe una excepción para ESTE
+    // día exacto manda sobre el horario semanal, sin afectar a los demás días.
+    // Precedencia: excepción de la sede → excepción general (p. ej. festivo de
+    // toda la empresa). Clave 'YYYY-MM-DD'.
+    const dateKey = String(date).slice(0, 10);
+    const override =
+      localCfg?.dateOverrides?.[dateKey] ?? cfg.dateOverrides?.[dateKey] ?? null;
+    if (override) {
+      if (override.closed) return { closed: true, startHour: 0, endHour: 0 };
+      const startHour =
+        override.open ?? localCfg?.openHour ?? company?.openHour ?? 9;
+      const endHour =
+        override.close ?? localCfg?.closeHour ?? company?.closeHour ?? 20;
+      return { closed: false, startHour, endHour };
+    }
+
     const weekHours: any = localCfg?.weekHours || cfg.weekHours || null;
     const dayCfg = weekHours ? weekHours[String(weekday)] : null;
     if (dayCfg?.closed) return { closed: true, startHour: 0, endHour: 0 };

@@ -125,5 +125,64 @@ describe('AppointmentsService · disponibilidad por día', () => {
       );
       expect(r).toEqual({ closed: false, startHour: 8, endHour: 19 });
     });
+
+    // Excepciones por fecha (días especiales): mandan sobre el horario semanal
+    // solo ese día exacto, sin afectar a los demás.
+    it('una excepción por fecha manda sobre el horario semanal ese día', () => {
+      const r = svc.resolveBusinessHours(
+        {
+          bookingConfig: {
+            weekHours: { '1': { open: 10, close: 14, closed: false } },
+            dateOverrides: { [MONDAY]: { open: 8, close: 12, closed: false } },
+          },
+        },
+        MONDAY,
+      );
+      expect(r).toEqual({ closed: false, startHour: 8, endHour: 12 });
+    });
+
+    it('una excepción por fecha puede cerrar un día que normalmente abre', () => {
+      const r = svc.resolveBusinessHours(
+        {
+          bookingConfig: {
+            weekHours: { '1': { open: 10, close: 14, closed: false } },
+            dateOverrides: { [MONDAY]: { closed: true } },
+          },
+        },
+        MONDAY,
+      );
+      expect(r.closed).toBe(true);
+    });
+
+    it('la excepción NO afecta a otras fechas (otro lunes sigue con el semanal)', () => {
+      const r = svc.resolveBusinessHours(
+        {
+          bookingConfig: {
+            weekHours: { '1': { open: 10, close: 14, closed: false } },
+            dateOverrides: { '2027-01-11': { closed: true } },
+          },
+        },
+        MONDAY, // 2027-01-04, distinto al de la excepción
+      );
+      expect(r).toEqual({ closed: false, startHour: 10, endHour: 14 });
+    });
+
+    it('la excepción de la SEDE manda sobre la general del mismo día', () => {
+      const r = svc.resolveBusinessHours(
+        {
+          bookingConfig: {
+            dateOverrides: { [MONDAY]: { closed: true } },
+            localHours: {
+              '5': {
+                dateOverrides: { [MONDAY]: { open: 9, close: 13, closed: false } },
+              },
+            },
+          },
+        },
+        MONDAY,
+        5,
+      );
+      expect(r).toEqual({ closed: false, startHour: 9, endHour: 13 });
+    });
   });
 });

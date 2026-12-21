@@ -119,6 +119,13 @@ export class CompaniesService {
         ? cfg.localHours?.[String(settingsLocal)]?.weekHours
         : null;
     const weekHours = localWeek || cfg.weekHours || null;
+    // Excepciones por fecha (días especiales) de la sede en contexto (o las
+    // generales si la sede no tiene propias).
+    const localOverrides =
+      settingsLocal != null
+        ? cfg.localHours?.[String(settingsLocal)]?.dateOverrides
+        : null;
+    const dateOverrides = localOverrides || cfg.dateOverrides || null;
 
     // Apariencia POR LOCAL: si hay una sede resuelta con tema/fuente propios se
     // devuelven esos; si no, los de la empresa (que son el valor por defecto).
@@ -140,6 +147,7 @@ export class CompaniesService {
         crmTheme,
         crmFont,
         weekHours,
+        dateOverrides,
         hoursLocalId: settingsLocal,
         appearanceLocalId: settingsLocal,
         mailConfigured,
@@ -833,6 +841,13 @@ export class CompaniesService {
       // Horario por DÍA de la semana (clave 0=Dom..6=Sáb). Cada día:
       // { open, close, closed }. El negocio puede manejar horarios distintos.
       weekHours?: Record<string, { open?: number; close?: number; closed?: boolean }>;
+      // Excepciones por FECHA concreta (días especiales), clave 'YYYY-MM-DD'.
+      // Cada una { open, close, closed }. Mandan sobre el horario semanal SOLO
+      // ese día. Enviar el conjunto completo: reemplaza el guardado.
+      dateOverrides?: Record<
+        string,
+        { open?: number; close?: number; closed?: boolean }
+      >;
     },
   ) {
     const clamp = (h: number) => Math.min(23, Math.max(0, Math.floor(Number(h))));
@@ -844,48 +859,83 @@ export class CompaniesService {
       if (dto.closeHour != null) data.closeHour = clamp(dto.closeHour);
     }
 
-    // Horario por día: se sanea y se guarda (merge para no pisar el resto de la
-    // config de la página de citas).
-    if (dto.weekHours && typeof dto.weekHours === 'object') {
-      const clean: Record<string, { open: number; close: number; closed: boolean }> = {};
-      const opens: number[] = [];
-      const closes: number[] = [];
-      for (let d = 0; d <= 6; d++) {
-        const src = dto.weekHours[String(d)];
-        if (!src) continue;
-        const closed = !!src.closed;
-        let open = clamp(src.open ?? 9);
-        let close = clamp(src.close ?? 20);
-        if (close <= open) close = Math.min(23, open + 1);
-        clean[String(d)] = { open, close, closed };
-        if (!closed) {
-          opens.push(open);
-          closes.push(close);
-        }
-      }
+    const needsCfg =
+      (dto.weekHours && typeof dto.weekHours === 'object') ||
+      (dto.dateOverrides && typeof dto.dateOverrides === 'object');
 
+    if (needsCfg) {
       const company = await this.prisma.company.findUnique({
         where: { id: user.companyId },
         select: { bookingConfig: true },
       });
       const cfg: any = { ...((company?.bookingConfig as any) || {}) };
-      const openMin = opens.length ? Math.min(...opens) : undefined;
-      const closeMax = closes.length ? Math.max(...closes) : undefined;
 
-      if (settingsLocal != null) {
-        // Horario propio de ESTA sede.
-        cfg.localHours = { ...(cfg.localHours || {}) };
-        cfg.localHours[String(settingsLocal)] = {
-          weekHours: clean,
-          ...(openMin != null && { openHour: openMin }),
-          ...(closeMax != null && { closeHour: closeMax }),
-        };
-      } else {
-        // Horario GENERAL de la empresa (dueño sin sede / un solo local).
-        cfg.weekHours = clean;
-        if (openMin != null) data.openHour = openMin;
-        if (closeMax != null) data.closeHour = closeMax;
+      // ── Horario por día de la semana ──
+      if (dto.weekHours && typeof dto.weekHours === 'object') {
+        const clean: Record<
+          string,
+          { open: number; close: number; closed: boolean }
+        > = {};
+        const opens: number[] = [];
+        const closes: number[] = [];
+        for (let d = 0; d <= 6; d++) {
+          const src = dto.weekHours[String(d)];
+          if (!src) continue;
+          const closed = !!src.closed;
+          let open = clamp(src.open ?? 9);
+          let close = clamp(src.close ?? 20);
+          if (close <= open) close = Math.min(23, open + 1);
+          clean[String(d)] = { open, close, closed };
+          if (!closed) {
+            opens.push(open);
+            closes.push(close);
+          }
+        }
+        const openMin = opens.length ? Math.min(...opens) : undefined;
+        const closeMax = closes.length ? Math.max(...closes) : undefined;
+
+        if (settingsLocal != null) {
+          cfg.localHours = { ...(cfg.localHours || {}) };
+          cfg.localHours[String(settingsLocal)] = {
+            ...(cfg.localHours[String(settingsLocal)] || {}),
+            weekHours: clean,
+            ...(openMin != null && { openHour: openMin }),
+            ...(closeMax != null && { closeHour: closeMax }),
+          };
+        } else {
+          cfg.weekHours = clean;
+          if (openMin != null) data.openHour = openMin;
+          if (closeMax != null) data.closeHour = closeMax;
+        }
       }
+
+      // ── Excepciones por fecha (días especiales) ──
+      if (dto.dateOverrides && typeof dto.dateOverrides === 'object') {
+        const cleanOv: Record<
+          string,
+          { open: number; close: number; closed: boolean }
+        > = {};
+        const entries = Object.entries(dto.dateOverrides).slice(0, 180);
+        for (const [key, src] of entries) {
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(key) || !src) continue;
+          const closed = !!src.closed;
+          let open = clamp(src.open ?? 9);
+          let close = clamp(src.close ?? 20);
+          if (close <= open) close = Math.min(23, open + 1);
+          cleanOv[key] = { open, close, closed };
+        }
+
+        if (settingsLocal != null) {
+          cfg.localHours = { ...(cfg.localHours || {}) };
+          cfg.localHours[String(settingsLocal)] = {
+            ...(cfg.localHours[String(settingsLocal)] || {}),
+            dateOverrides: cleanOv,
+          };
+        } else {
+          cfg.dateOverrides = cleanOv;
+        }
+      }
+
       data.bookingConfig = cfg;
     }
 
@@ -907,6 +957,10 @@ export class CompaniesService {
       settingsLocal != null
         ? cfgOut.localHours?.[String(settingsLocal)]?.weekHours || null
         : cfgOut.weekHours || null;
+    const overridesOut =
+      settingsLocal != null
+        ? cfgOut.localHours?.[String(settingsLocal)]?.dateOverrides || null
+        : cfgOut.dateOverrides || null;
     return {
       success: true,
       data: {
@@ -914,6 +968,7 @@ export class CompaniesService {
         closeHour: company.closeHour,
         hoursLocalId: settingsLocal,
         weekHours: weekOut,
+        dateOverrides: overridesOut,
       },
     };
   }
