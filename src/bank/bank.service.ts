@@ -2,6 +2,7 @@ import {
   Injectable,
   NotFoundException,
   ForbiddenException,
+  BadRequestException,
 } from '@nestjs/common';
 import { randomBytes, createHash } from 'crypto';
 import { PrismaService } from '@/prisma.service';
@@ -441,6 +442,11 @@ export class BankService {
   // ¿Cuántos días sin recibir una consignación antes de considerarlo "en riesgo"?
   private static readonly STALE_DAYS = 3;
 
+  // Texto de la consignación de PRUEBA (botón "Probar voz y aviso"). Se crea en
+  // el servidor sin pasar por el token, así que NO prueba que el ayudante esté
+  // bien conectado: por eso la verificación real la excluye.
+  private static readonly TEST_RAW = 'Consignación de prueba (Pegazo).';
+
   // Estado de SALUD real del canal (no solo activo/inactivo). Responde si de
   // verdad está entrando algo, hace cuánto, y si el ayudante sigue pegándole a
   // una llave vieja. Mismo scoping que `status` (sede del rol / sede elegida /
@@ -516,6 +522,43 @@ export class BankService {
     };
   }
 
+  // Verificación REAL del enlace: ¿entró alguna consignación (de verdad, no la
+  // de prueba) en este scope DESPUÉS del instante `since`? El asistente llama a
+  // esto en bucle tras pedir una transferencia pequeña: si llega con el token
+  // ACTUAL, la conexión queda confirmada. Como un depósito solo se crea cuando
+  // el token coincide con el vigente, verlo aquí prueba que el ayudante apunta
+  // bien. Mismo scoping que `status`/`health`.
+  async verify(user: any, query: any = {}) {
+    const lid = await this.resolveConfigLocal(user, query?.localId);
+
+    // `since` puede venir como milisegundos (Date.now()) o ISO.
+    const raw = query?.since;
+    const n = Number(raw);
+    const since = raw
+      ? new Date(Number.isFinite(n) && String(raw).trim() !== '' ? n : raw)
+      : null;
+    if (!since || Number.isNaN(since.getTime())) {
+      throw new BadRequestException('Falta el parámetro "since" válido.');
+    }
+
+    const deposit = await this.prisma.bankDeposit.findFirst({
+      where: {
+        companyId: user.companyId,
+        ...(lid ? { localId: lid } : {}),
+        createdAt: { gt: since },
+        // Excluye la consignación de prueba del servidor (no prueba el ayudante).
+        NOT: { raw: { startsWith: BankService.TEST_RAW } },
+      },
+      orderBy: { createdAt: 'desc' },
+      select: { id: true, amount: true, senderName: true, createdAt: true },
+    });
+
+    return {
+      success: true,
+      data: { verified: !!deposit, deposit: deposit || null },
+    };
+  }
+
   // Crea una consignación de PRUEBA (para comprobar la voz y la notificación
   // sin depender del celular). Va por el canal autenticado, sin problemas de
   // CORS del navegador.
@@ -529,7 +572,7 @@ export class BankService {
         amount: 50000,
         senderName: 'JUAN DE PRUEBA',
         reference: '*1234',
-        raw: 'Consignación de prueba (Pegazo).',
+        raw: BankService.TEST_RAW,
       },
     });
     return { success: true, data: { id: deposit.id } };

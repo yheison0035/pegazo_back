@@ -92,6 +92,15 @@ export class BankController {
     return this.service.health(req.user, localId);
   }
 
+  // Verificación real del enlace: ¿llegó una consignación (no la de prueba) con
+  // el token actual después de `since`? El asistente lo consulta en bucle.
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(...OWNER_ROLES)
+  @Get('verify')
+  verify(@Req() req, @Query() query: any) {
+    return this.service.verify(req.user, query || {});
+  }
+
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(...OWNER_ROLES)
   @Post('test')

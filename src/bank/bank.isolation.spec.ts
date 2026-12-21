@@ -133,4 +133,40 @@ describe('BankService · consignaciones por local', () => {
     const res = await svc.health(owner);
     expect((res.data as any).status).toBe('off');
   });
+
+  // ── Verificación REAL del enlace (Fase 5): ¿entró algo con el token actual? ──
+  const verifyPrisma = (deposit: any): any => ({
+    bankDeposit: { findFirst: jest.fn().mockResolvedValue(deposit) },
+  });
+
+  it('verify: hay una consignación real después de "since" → verificado', async () => {
+    const svc = await make(
+      verifyPrisma({ id: 9, amount: 1000, senderName: 'ANA', createdAt: new Date() }),
+    );
+    const res = await svc.verify(owner, { since: Date.now() - 1000 });
+    expect((res.data as any).verified).toBe(true);
+    expect((res.data as any).deposit.id).toBe(9);
+  });
+
+  it('verify: no ha entrado nada aún → pendiente', async () => {
+    const svc = await make(verifyPrisma(null));
+    const res = await svc.verify(owner, { since: String(Date.now()) });
+    expect((res.data as any).verified).toBe(false);
+    expect((res.data as any).deposit).toBeNull();
+  });
+
+  it('verify: sin "since" válido → error', async () => {
+    const svc = await make(verifyPrisma(null));
+    await expect(svc.verify(owner, {})).rejects.toThrow();
+    await expect(svc.verify(owner, { since: 'abc' })).rejects.toThrow();
+  });
+
+  it('verify: la consulta excluye la consignación de prueba y filtra por fecha', async () => {
+    const prisma = verifyPrisma(null);
+    const svc = await make(prisma);
+    await svc.verify(owner, { since: Date.now() });
+    const where = prisma.bankDeposit.findFirst.mock.calls[0][0].where;
+    expect(where.NOT.raw.startsWith).toContain('prueba');
+    expect(where.createdAt.gt).toBeInstanceOf(Date);
+  });
 });
