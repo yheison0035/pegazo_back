@@ -3,12 +3,14 @@ import {
   NotFoundException,
   ForbiddenException,
   BadRequestException,
+  Optional,
 } from '@nestjs/common';
 import { randomBytes, createHash } from 'crypto';
 import { PrismaService } from '@/prisma.service';
 import { parseBankSms } from './bank-sms.parser';
 import { PushService } from '@/push/push.service';
 import { NotificationsService } from '@/notifications/notifications.service';
+import { RealtimeService } from '@/realtime/realtime.service';
 import {
   getAccessibleLocalIds,
   resolveScopedLocalId,
@@ -20,6 +22,9 @@ export class BankService {
     private prisma: PrismaService,
     private push: PushService,
     private notifications: NotificationsService,
+    // Opcional: en producción lo provee el RealtimeModule (global); en tests
+    // unitarios no se inyecta y los avisos en vivo simplemente no se emiten.
+    @Optional() private realtime?: RealtimeService,
   ) {}
 
   // Sede sobre la que se configura/consulta: un rol de sede queda forzado a su
@@ -153,6 +158,10 @@ export class BankService {
         raw: p.raw,
       },
     });
+
+    // Aviso en TIEMPO REAL por SSE: el front reacciona al instante (sin esperar
+    // el sondeo) y anuncia la consignación con voz y notificación.
+    this.realtime?.emit(target.id, 'bank', 'create');
 
     // Aviso push al dueño/administrador: entró una consignación.
     const monto = new Intl.NumberFormat('es-CO', {
