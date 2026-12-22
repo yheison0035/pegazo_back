@@ -43,6 +43,63 @@ describe('BankService · consignaciones por local', () => {
     expect(data.companyId).toBe(1);
   });
 
+  it('con LLAVE configurada, IGNORA el correo de Bancolombia que no la contiene', async () => {
+    const prisma: any = {
+      localBankNotify: { findFirst: jest.fn().mockResolvedValue(null) },
+      company: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: 1, name: 'EUROPEATVSTORE', bankIdentifier: '@europeatvstore' },
+        ]),
+      },
+      bankProcessedEmail: { create: jest.fn().mockResolvedValue({}) },
+      bankDeposit: { create: jest.fn().mockResolvedValue({ id: 9, amount: 50000 }) },
+    };
+    const svc = await make(prisma);
+    const res = await svc.receiveSms('tok-empresa', {
+      text: 'Bancolombia: OTRA EMPRESA, recibiste un pago de JUAN por $50.000 conectado a la llave @otraempresa el 01/01',
+    });
+    // No coincide con la llave: no se crea la consignación.
+    expect(prisma.bankDeposit.create).not.toHaveBeenCalled();
+    expect((res as any)?.data?.ignored).toBeTruthy();
+  });
+
+  it('con LLAVE configurada, ACEPTA el correo que sí la contiene', async () => {
+    const prisma: any = {
+      localBankNotify: { findFirst: jest.fn().mockResolvedValue(null) },
+      company: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: 1, name: 'EUROPEATVSTORE', bankIdentifier: '@europeatvstore' },
+        ]),
+      },
+      bankProcessedEmail: { create: jest.fn().mockResolvedValue({}) },
+      bankDeposit: { create: jest.fn().mockResolvedValue({ id: 9, amount: 50000 }) },
+    };
+    const svc = await make(prisma);
+    await svc.receiveSms('tok-empresa', {
+      text: 'Bancolombia: EUROPEATVSTORE, recibiste un pago de JUAN por $50.000 conectado a la llave @europeatvstore el 01/01',
+    });
+    expect(prisma.bankDeposit.create).toHaveBeenCalledTimes(1);
+    expect(prisma.bankDeposit.create.mock.calls[0][0].data.companyId).toBe(1);
+  });
+
+  it('sin LLAVE configurada, mantiene el ruteo solo por token (acepta)', async () => {
+    const prisma: any = {
+      localBankNotify: { findFirst: jest.fn().mockResolvedValue(null) },
+      company: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: 1, name: 'Negocio', bankIdentifier: null },
+        ]),
+      },
+      bankProcessedEmail: { create: jest.fn().mockResolvedValue({}) },
+      bankDeposit: { create: jest.fn().mockResolvedValue({ id: 9, amount: 50000 }) },
+    };
+    const svc = await make(prisma);
+    await svc.receiveSms('tok-empresa', {
+      text: 'Bancolombia: recibiste un pago de JUAN por $50.000',
+    });
+    expect(prisma.bankDeposit.create).toHaveBeenCalledTimes(1);
+  });
+
   it('un rol de sede solo lista las consignaciones de su local', async () => {
     const prisma: any = {
       local: { findFirst: jest.fn().mockResolvedValue({ id: 2, companyId: 1 }) },

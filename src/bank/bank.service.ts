@@ -58,6 +58,27 @@ export class BankService {
     return { localId: ids.length ? { in: ids } : -1 };
   }
 
+  // ¿La notificación coincide con la LLAVE/identificador que configuró la empresa?
+  //  - Si la empresa NO configuró identificador (null/vacío): se acepta (ruteo
+  //    solo por token, como antes).
+  //  - Si SÍ lo configuró: la notificación DEBE contener alguno de sus
+  //    identificadores (separados por coma), buscándolo en el texto crudo + el
+  //    nombre de empresa que da el banco + la llave del QR. Así no entran las
+  //    consignaciones de OTRA cuenta que llegan al mismo buzón/token.
+  private matchesConfiguredKey(
+    bankIdentifier: string | null | undefined,
+    p: { raw?: string | null; business?: string | null; llave?: string | null },
+  ): boolean {
+    const ids = (bankIdentifier || '')
+      .split(',')
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean);
+    if (ids.length === 0) return true; // sin llave configurada: no se filtra
+    const haystack =
+      `${p.raw || ''} ${p.business || ''} ${p.llave || ''}`.toLowerCase();
+    return ids.some((id) => haystack.includes(id));
+  }
+
   // Webhook PÚBLICO: el reenviador (SMS/correo) manda aquí cada notificación
   // del banco. Un mismo buzón puede tener VARIAS empresas (mismo token): se
   // enruta a la empresa correcta según su identificador (nombre/llave). Las
@@ -125,6 +146,18 @@ export class BankService {
         }
         target = match;
       }
+    }
+
+    // Validación por LLAVE/identificador: si la empresa configuró su
+    // identificador, la notificación DEBE contenerlo. Antes esto solo se
+    // comprobaba cuando VARIAS empresas compartían el token; ahora se aplica
+    // también a la empresa/sede única, para que no entre CUALQUIER correo de
+    // Bancolombia que llegue al buzón, solo el que coincide con la llave.
+    if (!this.matchesConfiguredKey(target.bankIdentifier, p)) {
+      return {
+        success: true,
+        data: { ignored: 'la notificación no coincide con la llave configurada' },
+      };
     }
 
     // Anti-duplicados PERSISTENTE: cada correo se procesa UNA sola vez por
