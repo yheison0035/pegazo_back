@@ -3,13 +3,15 @@ import { InventoryService } from './inventory.service';
 // Buscador del POS (Realizar Factura). Verifica que un ESCANEO exacto del
 // codigo de barras devuelva el producto exacto en primer lugar, por encima de
 // coincidencias por nombre.
-const variant = (id: number) => ({
+const variant = (id: number, over: any = {}) => ({
   id,
   color: 'UNICO',
   size: null,
   sku: `SKU-${id}`,
+  barcode: null,
   stock: 5,
   isActive: true,
+  ...over,
 });
 
 const product = (over: any) => ({
@@ -70,5 +72,31 @@ describe('InventoryService.search (escaneo de codigo)', () => {
     const res = await svc.search('2000000000033', superAdmin);
     expect(res.data).toHaveLength(1);
     expect(res.data[0].name).toBe('LLAVERO');
+  });
+
+  it('el escaneo del codigo POR COLOR devuelve el COLOR exacto primero', async () => {
+    const CODE_AZUL = '2100000000204';
+    // Un peluche con dos colores: cada color con su propio codigo de barras.
+    const peluche = {
+      name: 'PELUCHE OSO',
+      description: '',
+      barcode: null,
+      salePrice: 25000,
+      unit: 'UNIDAD',
+      trackStock: true,
+      available: true,
+      localId: 1,
+      images: [],
+      variants: [
+        variant(10, { color: 'ROJO', barcode: '2100000000105' }),
+        variant(11, { color: 'AZUL', barcode: CODE_AZUL }),
+      ],
+    };
+    const { svc } = build([peluche]);
+
+    const res = await svc.search(CODE_AZUL, superAdmin);
+    // Primero el color exacto (AZUL), no el rojo ni empate.
+    expect(res.data[0].id).toBe(11);
+    expect((res.data[0] as any).color).toBe('AZUL');
   });
 });

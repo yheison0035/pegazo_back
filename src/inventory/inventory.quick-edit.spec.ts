@@ -22,7 +22,15 @@ const build = (
   const prisma: any = {
     inventory: {
       findFirst: jest.fn().mockResolvedValue(product),
+      findUnique: jest
+        .fn()
+        .mockResolvedValue({ id: 1, barcode: null, variants: [] }),
       update: jest.fn().mockResolvedValue({ id: 1 }),
+    },
+    inventoryVariant: {
+      findMany: jest.fn().mockResolvedValue([]),
+      findFirst: jest.fn().mockResolvedValue(null),
+      update: jest.fn().mockResolvedValue({}),
     },
     category: { findFirst: jest.fn().mockResolvedValue({ id: 5 }) },
     brand: { findFirst: jest.fn().mockResolvedValue({ id: 8 }) },
@@ -134,6 +142,78 @@ describe('InventoryService.quickEdit', () => {
       svc.quickEdit(1, { barcode: '2000000000057' }, admin),
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(prisma.inventory.update).not.toHaveBeenCalled();
+  });
+
+  const productLookup = {
+    id: 1,
+    salePrice: 1000,
+    onlinePrice: null,
+    oldPrice: null,
+    categoryId: null,
+    brandId: null,
+    barcode: null,
+  };
+
+  it('guarda códigos de barras POR VARIANTE (color) solo de variantes propias', async () => {
+    const { svc, prisma } = build();
+    prisma.inventory.findFirst.mockReset();
+    prisma.inventory.findFirst
+      .mockResolvedValueOnce(productLookup) // búsqueda del producto
+      .mockResolvedValue(null); // chequeos de duplicado contra productos
+    prisma.inventoryVariant.findMany.mockResolvedValueOnce([
+      { id: 10, barcode: null, color: 'ROJO' },
+      { id: 11, barcode: null, color: 'AZUL' },
+    ]);
+    prisma.inventoryVariant.findFirst.mockResolvedValue(null);
+
+    await svc.quickEdit(
+      1,
+      {
+        variantBarcodes: [
+          { variantId: 10, barcode: '2100000000105' },
+          { variantId: 11, barcode: '2100000000204' },
+          { variantId: 999, barcode: 'AJENA' }, // variante ajena: se ignora
+        ],
+      },
+      admin,
+    );
+
+    expect(prisma.inventoryVariant.update).toHaveBeenCalledTimes(2);
+    expect(prisma.inventoryVariant.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 10 },
+        data: { barcode: '2100000000105' },
+      }),
+    );
+    expect(prisma.inventoryVariant.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 11 },
+        data: { barcode: '2100000000204' },
+      }),
+    );
+    // No toca el producto: no se enviaron datos a nivel de producto.
+    expect(prisma.inventory.update).not.toHaveBeenCalled();
+  });
+
+  it('rechaza un código de barras de variante que ya existe', async () => {
+    const { svc, prisma } = build();
+    prisma.inventory.findFirst.mockReset();
+    prisma.inventory.findFirst
+      .mockResolvedValueOnce(productLookup)
+      .mockResolvedValue(null);
+    prisma.inventoryVariant.findMany.mockResolvedValueOnce([
+      { id: 10, barcode: null, color: 'ROJO' },
+    ]);
+    prisma.inventoryVariant.findFirst.mockResolvedValueOnce({ id: 77 });
+
+    await expect(
+      svc.quickEdit(
+        1,
+        { variantBarcodes: [{ variantId: 10, barcode: '2100000000105' }] },
+        admin,
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(prisma.inventoryVariant.update).not.toHaveBeenCalled();
   });
 
   it('sin campos no escribe', async () => {

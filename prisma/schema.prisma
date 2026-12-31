@@ -1231,6 +1231,10 @@ model InventoryVariant {
   // editar el stock online POR COLOR desde la tabla de inventario.
   onlineStock Float? // bucket virtual por color (independiente del stock real)
   sku         String  @unique
+  // Código de barras PROPIO de esta variante (color/talla). Permite que al
+  // escanear en el POS salga el color EXACTO. Null = la variante no tiene código
+  // propio (producto de un solo color: se usa Inventory.barcode). Único global.
+  barcode     String? @unique
 
   isActive Boolean @default(true)
 

@@ -91,7 +91,7 @@ export class InventoryService {
         },
         variants: {
           where: { isActive: true },
-          select: { stock: true },
+          select: { id: true, color: true, size: true, stock: true },
         },
         features: {
           where: { visible: true },
@@ -132,10 +132,19 @@ export class InventoryService {
         });
       }
       const imgs = (p.images || []).map((im) => im.url).filter(Boolean);
-      const stock = (p.variants || []).reduce(
+      const activeVariants = p.variants || [];
+      const stock = activeVariants.reduce(
         (a, v) => a + (Number(v.stock) || 0),
         0,
       );
+      // Colores/variantes del producto para que el cliente elija en el catálogo.
+      // El front muestra el selector solo cuando hay más de un color real.
+      const variants = activeVariants.map((v) => ({
+        id: v.id,
+        color: v.color,
+        size: v.size ?? null,
+        stock: Number(v.stock) || 0,
+      }));
       groups.get(key).products.push({
         id: p.id,
         name: p.name,
@@ -154,6 +163,7 @@ export class InventoryService {
         available: p.available !== false,
         trackStock: p.trackStock !== false,
         stock,
+        variants,
       });
     }
 
@@ -496,8 +506,82 @@ export class InventoryService {
       changes.barcode = { before: product.barcode, after: bc || null };
     }
 
-    if (Object.keys(data).length === 0) {
+    // Códigos de barras POR VARIANTE (color). Edición parcial segura: solo
+    // escribe variant.barcode de las variantes de ESTE producto; no toca stock
+    // ni ningún otro dato. Permite que al escanear salga el color exacto.
+    let variantTouched = false;
+    if (Array.isArray(dto.variantBarcodes) && dto.variantBarcodes.length) {
+      const own = await this.prisma.inventoryVariant.findMany({
+        where: { inventoryId: id },
+        select: { id: true, barcode: true, color: true },
+      });
+      const ownById = new Map(own.map((v) => [v.id, v]));
+      const variantChanges: Record<string, unknown> = {};
+      for (const row of dto.variantBarcodes) {
+        const vId = Number(row?.variantId);
+        const existing = ownById.get(vId);
+        if (!existing) continue; // ignora variantes ajenas
+        const bc = String(row?.barcode ?? '').trim();
+        if (bc === (existing.barcode ?? '')) continue; // sin cambios
+        if (bc) {
+          const dup = await this.prisma.inventoryVariant.findFirst({
+            where: { barcode: bc, id: { not: vId } },
+            select: { id: true },
+          });
+          if (dup) {
+            throw new BadRequestException(
+              `El código de barras ${bc} ya existe`,
+            );
+          }
+          const dupProduct = await this.prisma.inventory.findFirst({
+            where: { barcode: bc },
+            select: { id: true },
+          });
+          if (dupProduct) {
+            throw new BadRequestException(
+              `El código de barras ${bc} ya existe`,
+            );
+          }
+        }
+        await this.prisma.inventoryVariant.update({
+          where: { id: vId },
+          data: { barcode: bc || null },
+        });
+        variantTouched = true;
+        variantChanges[`variant:${vId}`] = {
+          before: existing.barcode ?? null,
+          after: bc || null,
+        };
+      }
+      if (variantTouched) {
+        changes.variantBarcodes = variantChanges;
+      }
+    }
+
+    if (Object.keys(data).length === 0 && !variantTouched) {
       return { success: true, data: { id } };
+    }
+
+    if (Object.keys(data).length === 0) {
+      await this.audit.log({
+        entity: 'inventory',
+        entityId: id,
+        action: 'UPDATE',
+        user,
+        changes,
+      });
+      const only = await this.prisma.inventory.findUnique({
+        where: { id },
+        select: {
+          id: true,
+          barcode: true,
+          variants: {
+            where: { isActive: true },
+            select: { id: true, color: true, size: true, barcode: true },
+          },
+        },
+      });
+      return { success: true, data: only };
     }
 
     const updated = await this.prisma.inventory.update({
@@ -511,6 +595,10 @@ export class InventoryService {
         barcode: true,
         category: { select: { id: true, name: true } },
         brand: { select: { id: true, name: true } },
+        variants: {
+          where: { isActive: true },
+          select: { id: true, color: true, size: true, barcode: true },
+        },
       },
     });
 
@@ -675,6 +763,17 @@ export class InventoryService {
               },
             },
           },
+
+          {
+            variants: {
+              some: {
+                barcode: {
+                  contains: word,
+                  mode: 'insensitive',
+                },
+              },
+            },
+          },
         ],
       })),
     };
@@ -729,10 +828,20 @@ export class InventoryService {
           score += 90;
         }
 
+        if (variant.barcode?.toLowerCase().includes(termLower)) {
+          score += 90;
+        }
+
         // Escaneo exacto del codigo de barras: gana de forma contundente para
         // que SIEMPRE aparezca el producto exacto primero (lector + Enter).
         if (product.barcode && product.barcode.toLowerCase() === termLower) {
           score += 200;
+        }
+
+        // Escaneo exacto del codigo POR COLOR: gana por encima del codigo de
+        // producto para que salga el COLOR exacto (no empatan todos los colores).
+        if (variant.barcode && variant.barcode.toLowerCase() === termLower) {
+          score += 300;
         }
 
         return {
@@ -742,6 +851,7 @@ export class InventoryService {
           color: variant.color,
           size: variant.size,
           sku: variant.sku,
+          barcode: variant.barcode ?? product.barcode ?? null,
           stock: variant.stock,
           price: product.salePrice,
           unit: product.unit,
