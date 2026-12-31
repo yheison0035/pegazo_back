@@ -460,6 +460,11 @@ model Company {
   // { skin?: 'dark'|'light'|'classic', accent?: hex, tagline?, subtitle?,
   //   heroImage?, whatsapp? }. El default sale del tipo de negocio.
   bookingConfig       Json?
+  // Diseño de la ETIQUETA de producto (codigo de barras) que el duenio
+  // personaliza una vez y se usa en todos los terminales al imprimir: columnas
+  // del papel, tamanio en mm, simbologia, campos visibles, orden y fuentes.
+  // null = usa la plantilla por defecto del front (DEFAULT_LABEL_TEMPLATE).
+  labelConfig         Json?
   heroTitle           String?
   heroSubtitle        String?
 

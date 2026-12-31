@@ -49,6 +49,20 @@ export class CompanySettingsController {
     return this.service.updateBookingPageConfig(req.user, dto);
   }
 
+  // Diseño de la etiqueta de producto (código de barras). Compartido por toda
+  // la empresa, así que lo gestiona el dueño o el administrador.
+  @Roles('SUPER_ADMIN', 'ADMIN')
+  @Get('label-config')
+  getLabelConfig(@Req() req) {
+    return this.service.getLabelConfig(req.user);
+  }
+
+  @Roles('SUPER_ADMIN', 'ADMIN')
+  @Patch('label-config')
+  updateLabelConfig(@Body() dto: any, @Req() req) {
+    return this.service.updateLabelConfig(req.user, dto);
+  }
+
   // Sin @Roles: cualquier usuario autenticado (incluida la caja/cajero) puede
   // leer la config fiscal mínima que el POS necesita para calcular el IVA.
   @Get('fiscal-config')

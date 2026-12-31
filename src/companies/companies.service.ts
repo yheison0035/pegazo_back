@@ -365,6 +365,69 @@ export class CompaniesService {
     return this.getBookingPageConfig(user);
   }
 
+  // --- ETIQUETAS DE PRODUCTO (codigo de barras) ---
+  // Diseno de la etiqueta que el duenio personaliza una vez y se usa en todos
+  // los terminales. Se lee aqui y tambien viaja en /auth/me (company.labelConfig)
+  // para no pedir un fetch extra al imprimir.
+  async getLabelConfig(user: any) {
+    const company = await this.prisma.company.findUnique({
+      where: { id: user.companyId },
+      select: { labelConfig: true, name: true },
+    });
+    return {
+      success: true,
+      data: {
+        template: (company?.labelConfig as any) || null,
+        companyName: company?.name || '',
+      },
+    };
+  }
+
+  // Guarda el diseno saneado (solo claves conocidas, numeros acotados, enums y
+  // arrays validados) para no guardar basura ni valores que rompan la impresion.
+  async updateLabelConfig(user: any, dto: any) {
+    const FORMATS = ['CODE128', 'EAN13', 'CODE39'];
+    const FIELDS = ['name', 'barcode', 'price'];
+    const clamp = (v: any, min: number, max: number, fallback: number) => {
+      const n = Number(v);
+      if (!Number.isFinite(n)) return fallback;
+      return Math.min(max, Math.max(min, n));
+    };
+    const src = dto || {};
+    const out: any = {};
+
+    out.columns = src.columns === 1 || src.columns === 2 ? src.columns : 2;
+    out.labelWidthMm = clamp(src.labelWidthMm, 10, 82, 35);
+    out.labelHeightMm = clamp(src.labelHeightMm, 10, 120, 25);
+    out.gapMm = clamp(src.gapMm, 0, 20, 2);
+    out.paddingMm = clamp(src.paddingMm, 0, 10, 1.5);
+    out.format = FORMATS.includes(src.format) ? src.format : 'CODE128';
+    out.nameSize = clamp(src.nameSize, 5, 20, 9);
+    out.barHeight = clamp(src.barHeight, 10, 80, 32);
+    out.priceSize = clamp(src.priceSize, 5, 24, 12);
+    out.showName = src.showName !== false;
+    out.showBarcode = src.showBarcode !== false;
+    out.showValue = src.showValue !== false;
+    out.showPrice = src.showPrice !== false;
+    out.showStoreName = !!src.showStoreName;
+    out.storeName = String(src.storeName ?? '').trim().slice(0, 40);
+
+    // Orden: subconjunto valido y sin repetidos de los 3 campos conocidos; si
+    // llega mal, cae al orden por defecto.
+    const order = Array.isArray(src.order)
+      ? src.order.filter((k: any) => FIELDS.includes(k))
+      : [];
+    const uniqueOrder = [...new Set(order)];
+    out.order = uniqueOrder.length ? uniqueOrder : ['name', 'barcode', 'price'];
+
+    await this.prisma.company.update({
+      where: { id: user.companyId },
+      data: { labelConfig: out },
+    });
+
+    return { success: true, data: out };
+  }
+
   // Correo propio del negocio (SMTP). La contraseña solo se actualiza si viene
   // (para no borrarla al guardar el resto). Enviar '' explícito la limpia.
   async updateMailConfig(

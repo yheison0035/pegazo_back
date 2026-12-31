@@ -553,6 +553,9 @@ export class UsersService {
             cycleStartDay: true,
             // Overrides de vocabulario propios (barbería vs estética, etc.).
             terminology: true,
+            // Diseño de la etiqueta de producto (código de barras) del dueño.
+            // El CRM lo lee al imprimir etiquetas en todos los terminales.
+            labelConfig: true,
             // Si exige "abrir el día" (caja) para poder vender.
             requireCashOpen: true,
             // Base contable de reportes (CASH|ACCRUAL) y cierre de periodo.
