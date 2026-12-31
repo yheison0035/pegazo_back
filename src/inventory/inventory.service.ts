@@ -425,6 +425,7 @@ export class InventoryService {
         oldPrice: true,
         categoryId: true,
         brandId: true,
+        barcode: true,
       },
     });
     if (!product) throw new NotFoundException('Producto no encontrado');
@@ -478,6 +479,23 @@ export class InventoryService {
       changes.brandId = { before: product.brandId, after: bid };
     }
 
+    // Codigo de barras: edicion parcial segura. NO toca variantes/stock ni la
+    // cantidad de tienda online (solo escribe el campo barcode). Vacio lo limpia.
+    if (dto.barcode !== undefined) {
+      const bc = String(dto.barcode ?? '').trim();
+      if (bc) {
+        const dup = await this.prisma.inventory.findFirst({
+          where: { barcode: bc, id: { not: id } },
+          select: { id: true },
+        });
+        if (dup) {
+          throw new BadRequestException('El código de barras ya existe');
+        }
+      }
+      data.barcode = bc || null;
+      changes.barcode = { before: product.barcode, after: bc || null };
+    }
+
     if (Object.keys(data).length === 0) {
       return { success: true, data: { id } };
     }
@@ -490,6 +508,7 @@ export class InventoryService {
         salePrice: true,
         onlinePrice: true,
         oldPrice: true,
+        barcode: true,
         category: { select: { id: true, name: true } },
         brand: { select: { id: true, name: true } },
       },
@@ -708,6 +727,12 @@ export class InventoryService {
 
         if (product.barcode?.toLowerCase().includes(termLower)) {
           score += 90;
+        }
+
+        // Escaneo exacto del codigo de barras: gana de forma contundente para
+        // que SIEMPRE aparezca el producto exacto primero (lector + Enter).
+        if (product.barcode && product.barcode.toLowerCase() === termLower) {
+          score += 200;
         }
 
         return {

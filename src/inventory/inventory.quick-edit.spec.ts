@@ -16,6 +16,7 @@ const build = (
     oldPrice: null,
     categoryId: null,
     brandId: null,
+    barcode: null,
   },
 ) => {
   const prisma: any = {
@@ -88,6 +89,51 @@ describe('InventoryService.quickEdit', () => {
     expect(prisma.inventory.update).toHaveBeenCalledWith(
       expect.objectContaining({ data: { categoryId: null, brandId: null } }),
     );
+  });
+
+  it('genera/guarda SOLO el barcode (no toca stock, variantes ni online)', async () => {
+    const { svc, prisma } = build();
+    // 1ra llamada: busca el producto; 2da: chequeo de unicidad (sin duplicado).
+    prisma.inventory.findFirst
+      .mockResolvedValueOnce({
+        id: 1,
+        salePrice: 1000,
+        onlinePrice: null,
+        oldPrice: null,
+        categoryId: null,
+        brandId: null,
+        barcode: null,
+      })
+      .mockResolvedValueOnce(null);
+    await svc.quickEdit(1, { barcode: '2000000000057' }, admin);
+    // data contiene EXCLUSIVAMENTE barcode: nada de stock/variants/onlineStock.
+    expect(prisma.inventory.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 1 },
+        data: { barcode: '2000000000057' },
+      }),
+    );
+  });
+
+  it('barcode vacío lo limpia (null) y no revisa unicidad', async () => {
+    const { svc, prisma } = build();
+    await svc.quickEdit(1, { barcode: '  ' }, admin);
+    expect(prisma.inventory.update).toHaveBeenCalledWith(
+      expect.objectContaining({ data: { barcode: null } }),
+    );
+    // Solo la búsqueda del producto; sin segunda consulta de unicidad.
+    expect(prisma.inventory.findFirst).toHaveBeenCalledTimes(1);
+  });
+
+  it('rechaza un barcode que ya tiene otro producto', async () => {
+    const { svc, prisma } = build();
+    prisma.inventory.findFirst
+      .mockResolvedValueOnce({ id: 1, barcode: null })
+      .mockResolvedValueOnce({ id: 2 });
+    await expect(
+      svc.quickEdit(1, { barcode: '2000000000057' }, admin),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(prisma.inventory.update).not.toHaveBeenCalled();
   });
 
   it('sin campos no escribe', async () => {
