@@ -844,6 +844,13 @@ export class InventoryService {
           score += 300;
         }
 
+        // Escaneo EXACTO (lector + Enter): este resultado coincide al 100% con
+        // un codigo de barras concreto (por color, o del producto). Sirve para
+        // devolver SOLO el color escaneado y no sus hermanos.
+        const exact =
+          (variant.barcode && variant.barcode.toLowerCase() === termLower) ||
+          (product.barcode && product.barcode.toLowerCase() === termLower);
+
         return {
           type: 'product',
           id: variant.id,
@@ -860,6 +867,7 @@ export class InventoryService {
           image: product.images?.[0]?.url ?? null,
           localId: product.localId,
           score,
+          _exact: Boolean(exact),
         };
       }),
     );
@@ -930,6 +938,7 @@ export class InventoryService {
             price: local.price,
             localId: local.localId,
             score,
+            _exact: false,
           };
         }),
     );
@@ -938,10 +947,19 @@ export class InventoryService {
     // UNIÓN + RELEVANCIA
     // ==========================
 
-    const data = [...productResults, ...serviceResults]
+    // Si el termino coincide EXACTAMENTE con un codigo de barras (escaneo con
+    // lector), devolvemos SOLO ese resultado exacto. Asi, al escanear el codigo
+    // de un color concreto, NO aparecen los demas colores del mismo producto.
+    const exactHits = productResults.filter((r) => r._exact);
+
+    const merged = exactHits.length
+      ? exactHits
+      : [...productResults, ...serviceResults];
+
+    const data = merged
       .sort((a, b) => b.score - a.score)
       .slice(0, 20)
-      .map(({ score, ...item }) => item);
+      .map(({ score, _exact, ...item }) => item);
 
     return {
       success: true,

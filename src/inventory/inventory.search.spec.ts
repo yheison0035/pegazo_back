@@ -95,8 +95,35 @@ describe('InventoryService.search (escaneo de codigo)', () => {
     const { svc } = build([peluche]);
 
     const res = await svc.search(CODE_AZUL, superAdmin);
-    // Primero el color exacto (AZUL), no el rojo ni empate.
+    // Solo debe aparecer el color exacto (AZUL): NO el rojo, ni ningun otro.
+    expect(res.data).toHaveLength(1);
     expect(res.data[0].id).toBe(11);
     expect((res.data[0] as any).color).toBe('AZUL');
+  });
+
+  it('el escaneo por color NO muestra los demas colores del producto', async () => {
+    const CODE_ROJO = '2100000000105';
+    const peluche = {
+      name: 'PELUCHE OSO',
+      description: '',
+      barcode: null,
+      salePrice: 25000,
+      unit: 'UNIDAD',
+      trackStock: true,
+      available: true,
+      localId: 1,
+      images: [],
+      variants: [
+        variant(10, { color: 'ROJO', barcode: CODE_ROJO }),
+        variant(11, { color: 'AZUL', barcode: '2100000000204' }),
+      ],
+    };
+    const { svc } = build([peluche]);
+
+    const res = await svc.search(CODE_ROJO, superAdmin);
+    expect(res.data).toHaveLength(1);
+    expect((res.data[0] as any).color).toBe('ROJO');
+    // El color AZUL no debe venir en los resultados.
+    expect(res.data.some((r: any) => r.color === 'AZUL')).toBe(false);
   });
 });
